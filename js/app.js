@@ -194,6 +194,8 @@ for (const [role, order] of [
 
 let debugPinch = false;
 const handTrail = { notes: [], effects: [] };
+const offscreen = document.createElement("canvas");
+const offCtx = offscreen.getContext("2d");
 document.addEventListener("keydown", (e) => {
   if (e.key === "d" && !e.target.matches("input, select")) debugPinch = !debugPinch;
 });
@@ -204,6 +206,10 @@ function render(d) {
   if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
     c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
   }
+  if (offscreen.width !== c.width || offscreen.height !== c.height) {
+    offscreen.width = c.width; offscreen.height = c.height;
+  }
+  offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const font = (px, weight = 400) => { ctx2d.font = `${weight} ${px}px "Avenir Next",system-ui,sans-serif`; };
   const dot = (x, y, r) => { ctx2d.beginPath(); ctx2d.arc(x, y, r, 0, 7); };
   ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -283,34 +289,56 @@ function render(d) {
     const colour = held ? "rgba(243,234,223,0.4)" : choosing ? "#b3a496" : (FINGER_COLOURS[role][active] ?? COLOURS[role]);
     ctx2d.fillStyle = colour;
 
-    // Tapered tube silhouette with motion trail
+    // Vector outline with motion trail — drawn on offscreen canvas then composited
     const tr = handTrail[role];
     tr.push(at);
     if (tr.length > 4) tr.shift();
     const hs = Math.max(20, Math.hypot(at[9][0] - at[0][0], at[9][1] - at[0][1]));
-    const drawTubes = (pts, alpha) => {
-      ctx2d.strokeStyle = colour;
-      ctx2d.lineCap = "round";
-      ctx2d.lineJoin = "round";
+    const border = Math.max(2.5, hs * 0.08);
+    const drawOutlined = (pts, alpha) => {
+      offCtx.clearRect(0, 0, W, H);
+      offCtx.strokeStyle = colour;
+      offCtx.lineCap = "round";
+      offCtx.lineJoin = "round";
+      // Outer filled shape
+      offCtx.globalCompositeOperation = "source-over";
+      offCtx.globalAlpha = alpha;
       for (const bones of BONES) {
         for (let s = 0, n = bones.length - 1; s < n; s++) {
           const t = n > 1 ? s / (n - 1) : 0.5;
-          ctx2d.lineWidth = Math.max(4, hs * (0.44 - 0.26 * t));
-          ctx2d.globalAlpha = alpha;
-          ctx2d.beginPath();
-          ctx2d.moveTo(...pts[bones[s]]);
-          ctx2d.lineTo(...pts[bones[s + 1]]);
-          ctx2d.stroke();
+          offCtx.lineWidth = Math.max(border * 2.2, hs * (0.44 - 0.26 * t));
+          offCtx.beginPath();
+          offCtx.moveTo(...pts[bones[s]]);
+          offCtx.lineTo(...pts[bones[s + 1]]);
+          offCtx.stroke();
         }
       }
+      // Hollow out interior, leaving only the outline border
+      offCtx.globalCompositeOperation = "destination-out";
+      offCtx.globalAlpha = 1;
+      for (const bones of BONES) {
+        for (let s = 0, n = bones.length - 1; s < n; s++) {
+          const t = n > 1 ? s / (n - 1) : 0.5;
+          const innerW = hs * (0.44 - 0.26 * t) - border * 2;
+          if (innerW < 1) continue;
+          offCtx.lineWidth = innerW;
+          offCtx.beginPath();
+          offCtx.moveTo(...pts[bones[s]]);
+          offCtx.lineTo(...pts[bones[s + 1]]);
+          offCtx.stroke();
+        }
+      }
+      offCtx.globalCompositeOperation = "source-over";
+      ctx2d.globalAlpha = 1;
+      ctx2d.drawImage(offscreen, 0, 0, W, H);
     };
-    tr.forEach((pts, i) => drawTubes(pts, (i + 1) / tr.length * 0.22));
-    drawTubes(at, 0.85);
+    tr.forEach((pts, i) => drawOutlined(pts, (i + 1) / tr.length * 0.2));
+    drawOutlined(at, 0.9);
 
     // Active fingertip marker
     ctx2d.globalAlpha = 1;
     const tips = active === "ringPinky" ? ["ring", "pinky"] : [active];
-    FINGERS.forEach((f, i) => { if (tips.includes(f)) { dot(...at[4 + i * 4], 8); ctx2d.fill(); } });
+    FINGERS.forEach((f, i) => { if (tips.includes(f)) { dot(...at[4 + i * 4], 7); ctx2d.fill(); } });
     const ctrlOf = { thumb: "thumb", index: "index", middle: "middle", ring: "ringPinky", pinky: "pinky" };
     const pending = role === "notes" ? d.notesPending : d.effectsPending;
     ctx2d.lineWidth = 2;
