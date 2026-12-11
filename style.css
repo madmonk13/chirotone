@@ -8,6 +8,8 @@ main { height:100vh; min-height:560px; display:flex; flex-direction:column; }
 /* sized by fitStage() in app.js */
 #stage { position:absolute; inset:0; margin:auto; overflow:hidden; background:#0c0a09; touch-action:none; }
 #video { position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); filter:brightness(.6) saturate(.7); }
+/* opacity, not display: a hidden video can stop delivering frames to the tracker */
+#stage.noCamera #video { opacity:0; }
 #overlay { position:absolute; inset:0; width:100%; height:100%; }
 #intro { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:16px; text-align:center; background:#14110fcc; overflow:auto; }
 h1 { margin:0; font-size:clamp(26px,5vw,46px); font-weight:600; letter-spacing:-.02em; line-height:1.1; }
@@ -21,15 +23,28 @@ button:disabled { opacity:.5; cursor:default; }
 button.primary { background:var(--pitch); border-color:var(--pitch); color:#241804; font-weight:600; }
 :focus-visible { outline:2px solid var(--text); outline-offset:2px; }
 #panel { display:flex; flex-wrap:wrap; gap:14px 24px; align-items:center; padding:14px 22px; background:var(--panel); border-top:1px solid var(--line); }
-#readout { width:170px; }
+#readout { width:190px; }
+#chord { min-height:1.5em; color:var(--pitch); white-space:nowrap; }
+.interval { display:block; min-height:1.5em; }
+.finger.on, .finger.on .interval { font-weight:700; }
+#fPitch .on { color:var(--pitch); } #fVolume .on { color:var(--volume); }
+.finger.on .bar { outline:2px solid currentColor; }
 #note { font-size:44px; line-height:1; font-weight:600; color:var(--pitch); }
-#detail { color:var(--dim); font-variant-numeric:tabular-nums; margin-top:6px; white-space:nowrap; }
+#detail { color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .fingers { display:grid; grid-template-columns:repeat(5,36px); gap:4px 6px; }
 .fingers h2 { grid-column:1/-1; margin:0; font-size:13px; font-weight:500; }
 .finger { font-size:11px; color:var(--dim); text-align:center; }
 .bar { height:34px; background:#2b2420; border-radius:4px; overflow:hidden; display:flex; align-items:flex-end; }
 .bar i { width:100%; height:100%; background:currentColor; transform:scaleY(0); transform-origin:bottom; }
+#fVolume { grid-template-columns:repeat(5,84px); }
+#fVolume select { width:100%; margin-top:4px; padding:3px 2px; font-size:12px; border-radius:6px; color:var(--text); }
+#effectLabel { color:var(--text); }
+#amountRow { display:flex; align-items:center; gap:8px; height:34px; }
+#amount { width:120px; accent-color:var(--volume); }
+#amountText { width:4ch; color:var(--text); font-variant-numeric:tabular-nums; }
 #fPitch .bar { color:var(--pitch); } #fVolume .bar { color:var(--volume); }
 #controls { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; margin-left:auto; }
 #controls label { display:grid; gap:2px; font-size:13px; color:var(--dim); }
+#controls label.check { display:flex; align-items:center; gap:6px; padding-bottom:8px; cursor:pointer; }
+.check input { accent-color:var(--pitch); width:16px; height:16px; margin:0; }
 #controls select { color:var(--text); padding:6px 8px; font-size:14px; }

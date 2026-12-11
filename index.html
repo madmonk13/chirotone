@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chirotone</title>
-<link rel="icon" href="data:,">
+<meta name="description" content="Play music in the air with your hands and a webcam.">
+<meta name="theme-color" content="#14110f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,7 +20,8 @@
       <div id="intro">
         <h1>Chirotone</h1>
         <p><b class="p">Right hand</b> moves sideways for pitch: further right is higher.<br>
-           <b class="v">Left hand</b> moves up and down for volume: higher is louder.</p>
+           Keep it closed for one note. Raise fingers to add more: thumb 2nd, index 3rd, middle 5th, pinky octave.<br>
+           <b class="v">Left hand</b> moves up and down for volume: higher is louder.<br>Raise fingers for effects; choose each one below.</p>
         <div class="buttons">
           <button id="startCam" class="primary">Start camera</button>
           <button id="startMouse">Play with the mouse</button>
@@ -28,15 +33,18 @@
   <section id="panel">
     <div id="readout">
       <div id="note">–</div>
+      <div id="chord"></div>
       <div id="detail">silent</div>
     </div>
-    <div class="fingers" id="fVolume"><h2 class="v">Left hand fingers</h2></div>
-    <div class="fingers" id="fPitch"><h2 class="p">Right hand fingers</h2></div>
+    <div class="fingers" id="fVolume"><h2 class="v">Left hand <span id="effectLabel"></span></h2></div>
+    <div class="fingers" id="fPitch"><h2 class="p">Right hand</h2></div>
     <form id="controls">
-      <label>Sound <select id="voice"><option value="classic">Classic</option><option value="pure">Pure</option><option value="cello">Cello</option></select></label>
-      <label>Lowest note <select id="root"><option value="36">C2</option><option value="48" selected>C3</option><option value="60">C4</option></select></label>
+      <label>Sound <select id="voice"></select></label>
+      <label>Lowest note (tonic) <select id="root"></select></label>
       <label>Range <select id="octaves"><option value="1">1 octave</option><option value="2" selected>2 octaves</option><option value="3">3 octaves</option><option value="4">4 octaves</option></select></label>
-      <label>Snap to <select id="scale"><option value="off">Nothing (free)</option><option value="chromatic">Every note</option><option value="major">C major</option><option value="minorPentatonic">C minor pentatonic</option></select></label>
+      <label>Snap to <select id="scale"><option value="off">Nothing (free)</option><option value="chromatic">Every note</option><optgroup label="Modes"><option value="ionian" selected>Ionian (major)</option><option value="dorian">Dorian</option><option value="phrygian">Phrygian</option><option value="lydian">Lydian</option><option value="mixolydian">Mixolydian</option><option value="aeolian">Aeolian (minor)</option><option value="locrian">Locrian</option></optgroup><option value="minorPentatonic">Minor pentatonic</option></select></label>
+      <label>Effect amount per finger <span id="amountRow"><input type="range" id="amount" min="0" max="100" step="5"> <output id="amountText" for="amount"></output></span></label>
+      <label class="check"><input type="checkbox" id="showCamera" checked> Show camera</label>
       <button type="button" id="stop" disabled>Stop</button>
     </form>
   </section>
