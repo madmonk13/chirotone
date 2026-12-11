@@ -2,6 +2,7 @@ import { CONTROLS, EffectHand, FINGERS, FingerSwitches, GesturePicker, HandRoles
 import { Synth, VOICES, VOICE_SLOTS } from "./synth.js";
 import { Tracker, preload } from "./tracker.js";
 import { Walkthrough } from "./walkthrough.js";
+import { Recorder } from "./recorder.js";
 
 const $ = (id) => document.getElementById(id);
 const COLOURS = { notes: "#f0b04f", effects: "#6fd0bd" };
@@ -37,6 +38,7 @@ const EFFECTS = {
 const video = $("video"), stage = $("stage"), ctx2d = $("overlay").getContext("2d");
 const tracker = new Tracker(video);
 const walkthrough = new Walkthrough($("walkthrough"));
+const recorder = new Recorder();
 const noteSwitches = new FingerSwitches(), effectSwitches = new FingerSwitches();
 const noteGesturePicker = new GesturePicker(), effectGesturePicker = new GesturePicker();
 const NORAISED = Object.fromEntries(CONTROLS.map((f) => [f, false]));
@@ -365,6 +367,8 @@ function render(d) {
     }
   }
 
+  recorder.drawFrame(video, ctx2d.canvas, stage.classList.contains("noCamera"));
+
   if (tracker.stats) {
     const { gap, ms, device } = tracker.stats;
     const fps = `${Math.round(1000 / gap)} fps`;
@@ -432,13 +436,21 @@ function begin() {
   effectGesturePicker.reset();
   $("startCam").disabled = true;
   $("stop").disabled = false;
+  $("record").disabled = false;
+}
+function stopRecording() {
+  recorder.stop();
+  $("record").textContent = "Record";
+  $("record").classList.remove("recording");
 }
 function stop() {
+  if (recorder.active) stopRecording();
   tracker.stop();
   synth?.close();
   synth = null;
   $("startCam").disabled = false;
   $("stop").disabled = true;
+  $("record").disabled = true;
   $("intro").hidden = false;
   fitStage();
 }
@@ -461,6 +473,15 @@ $("startCam").onclick = async () => {
   }
 };
 $("stop").onclick = () => { stop(); say("Stopped. Start again whenever you like."); };
+$("record").onclick = () => {
+  if (recorder.active) {
+    stopRecording();
+  } else {
+    recorder.start(synth, video, ctx2d.canvas, stopRecording);
+    $("record").textContent = "Stop rec.";
+    $("record").classList.add("recording");
+  }
+};
 $("showTutorial").onclick = () => { walkthrough.restart(); showSettings(false); };
 
 // fill the space available, at the camera's own shape once it is on

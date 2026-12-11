@@ -151,7 +151,9 @@ export class Synth {
     this.voiceOut.connect(this.drive).connect(saturate).connect(this.dirty).connect(crushIn);
     crushIn.connect(this.ring);
     this.level.connect(this.fxIn);
+    this.streamDest = ctx.createMediaStreamDestination();
     this.fxIn.connect(this.fxOut).connect(limiter).connect(this.meter).connect(ctx.destination);
+    this.meter.connect(this.streamDest);
     this.setVoice(voice);
     ctx.resume();
   }
@@ -239,6 +241,7 @@ export class Synth {
     const trim = 1 - this.trim * resonance * (1 - ease(distortion)); // the peak is loud, unless distortion flattens it
     ramp(this.level.gain, peak * trim, 0.025);
   }
+  get audioStream() { return this.streamDest.stream; }
   silence() { this._prevActive = new Set(); this.level.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04); }
   close() {
     this.silence();

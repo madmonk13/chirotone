@@ -82,6 +82,7 @@ h1 { margin:0; font-size:clamp(28px,5vw,46px); font-weight:600; letter-spacing:-
 #wtSkip { background:var(--notes); border-color:var(--notes); color:#241804; font-weight:600; font-size:13px; padding:6px 12px; }
 #wtDismiss { background:transparent; border-color:transparent; color:var(--dim); font-size:13px; padding:6px 12px; }
 #showTutorial { width:100%; margin-top:4px; }
+#record.recording { border-color:#c05050; color:#ff9090; }
 
 /* ---- settings: always open on a roomy screen ---- */
 #settings { grid-area:settings; overflow:auto; padding:20px; background:var(--panel); border-left:1px solid var(--line); }
