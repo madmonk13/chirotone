@@ -4,7 +4,8 @@ import { Tracker, preload } from "./tracker.js";
 
 const $ = (id) => document.getElementById(id);
 const COLOURS = { notes: "#f0b04f", effects: "#6fd0bd" };
-// one colour per finger, also worn by whatever that finger controls; "hand" is a closed hand
+// One colour per finger, for the voice or effect it controls. The hand wears the
+// colour of the one it is moving; "hand" is a closed hand.
 const FINGER_COLOURS = {
   notes: { hand: "#fff0b8", thumb: "#ffe03d", index: "#ffb52e", middle: "#ff8a2b", ring: "#ff6040", pinky: "#ff4261" },
   effects: { hand: "#cfeef2", thumb: "#8fe85a", index: "#2fd68a", middle: "#22d3d0", ring: "#45a9ff", pinky: "#7f8cff" },
@@ -37,9 +38,10 @@ const settings = () => ({ root: +$("root").value, span: +$("octaves").value * 12
 
 /**
  * Each frame is also sent as a "chirotone" event on window:
- *   { time, voices, effects, controlling, noteHand, effectHand }
+ *   { time, voices, effects, effectMarks, controlling, noteHand, effectHand }
  * voices: [{ id, midi, volume }], oldest first; the hand is moving the last one
- * effects: { name: level }    controlling: the finger whose effect is being set, or null
+ * effects: { name: level }    effectMarks: { name: { x, finger } }, where each was left
+ * controlling: the finger whose effect is being set, or null
  * each hand: null or { x, y, landmarks, fingers: { extension, pinch, spread } }
  * Levels and positions are all 0..1.
  */
@@ -57,9 +59,9 @@ function update(hands, time) {
     noteSwitches.reset();
   }
   if (hands.effects) {
-    const { y, fingers } = hands.effects;
+    const { x, y, fingers } = hands.effects;
     seen.effects = time;
-    effectHand.update(effectSwitches.update(fingers.extension, time), assignedEffects(), unlerp(...LEVEL_Y, y));
+    effectHand.update(effectSwitches.update(fingers.extension, time), assignedEffects(), unlerp(...LEVEL_Y, y), x);
   } else if (time - seen.effects > FORGET_AFTER) {
     effectHand.release(); // the effects themselves stay on
     effectSwitches.reset();
@@ -70,7 +72,7 @@ function update(hands, time) {
   else synth.silence();
 
   const detail = {
-    time, voices: playing, effects: { ...effectHand.levels }, controlling: effectHand.finger,
+    time, voices: playing, effects: { ...effectHand.levels }, effectMarks: { ...effectHand.marks }, controlling: effectHand.finger,
     noteHand: hands.notes, effectHand: hands.effects,
   };
   window.dispatchEvent(new CustomEvent("chirotone", { detail }));
@@ -209,16 +211,21 @@ function render(d) {
   const moving = d.voices.at(-1);
   const effect = effectMenus[d.controlling]?.value;
 
-  // voices being held
-  for (const v of d.voices.slice(0, -1)) {
-    const x = noteX(v.midi), y = levelY(v.volume);
+  // what's been left in place: voices still sounding, effects still on
+  const ring = (x, y, colour, text) => {
     ctx2d.globalAlpha = 1;
-    ctx2d.strokeStyle = FINGER_COLOURS.notes[v.id];
+    ctx2d.strokeStyle = colour;
     ctx2d.lineWidth = 3;
     dot(x, y, 10);
     ctx2d.stroke();
-    label(spell(v.midi).full, x, y - 17, FINGER_COLOURS.notes[v.id], 14);
+    label(text, x, y - 17, colour, 14);
+  };
+  for (const [name, { x, finger }] of Object.entries(d.effectMarks)) {
+    const level = d.effects[name];
+    if (level < 0.005 || (d.effectHand && name === effect)) continue; // off, or the hand itself is showing it
+    ring(x * W, levelY(level), FINGER_COLOURS.effects[finger], `${EFFECTS[name].label} ${Math.round(level * 100)}%`);
   }
+  for (const v of d.voices.slice(0, -1)) ring(noteX(v.midi), levelY(v.volume), FINGER_COLOURS.notes[v.id], spell(v.midi).full);
   // hands
   for (const [role, hand, up, active, says] of [
     ["effects", d.effectHand, [d.controlling], d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`],
@@ -227,22 +234,17 @@ function render(d) {
     if (!hand) continue;
     const at = hand.landmarks.map((p) => [p.x * W, p.y * H]);
     const colours = FINGER_COLOURS[role], colour = colours[active] ?? colours.hand;
+    ctx2d.strokeStyle = ctx2d.fillStyle = colour;
     ctx2d.lineWidth = 3;
     ctx2d.lineCap = ctx2d.lineJoin = "round";
     ctx2d.globalAlpha = 0.8;
-    BONES.forEach((bones, k) => { // one per finger, then the edge of the palm
-      ctx2d.strokeStyle = colours[FINGERS[k]] ?? colour;
+    for (const bones of BONES) {
       ctx2d.beginPath();
       for (const i of bones) ctx2d.lineTo(...at[i]);
       ctx2d.stroke();
-    });
+    }
     ctx2d.globalAlpha = 1;
-    FINGERS.forEach((f, i) => {
-      ctx2d.fillStyle = colours[f];
-      dot(...at[4 + i * 4], up.includes(f) ? 10 : 4);
-      ctx2d.fill();
-    });
-    ctx2d.fillStyle = colour;
+    FINGERS.forEach((f, i) => { dot(...at[4 + i * 4], up.includes(f) ? 10 : 4); ctx2d.fill(); });
     dot(hand.x * W, hand.y * H, 9);
     ctx2d.fill();
     if (says) label(says, hand.x * W, Math.max(...at.map((p) => p[1])) + 26, colour, small ? 16 : 20);
@@ -277,7 +279,7 @@ function render(d) {
     $("detail").textContent = `${midiToHz(moving.midi).toFixed(0)} Hz${cents ? `  ${cents > 0 ? "+" : ""}${cents}¢` : ""}  vol ${Math.round(moving.volume * 100)}%`;
   }
 }
-const idle = () => render({ voices: [], effects: {}, controlling: null, noteHand: null, effectHand: null });
+const idle = () => render({ voices: [], effects: {}, effectMarks: {}, controlling: null, noteHand: null, effectHand: null });
 
 for (const [name, { label }] of Object.entries(VOICES)) $("voice").add(new Option(label, name));
 // tonic menu: every note from C2 to B4

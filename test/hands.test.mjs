@@ -145,4 +145,8 @@ test("effects follow the hand only while held, then stay put", () => {
   assert.equal(go(["index"], 1).reverb, undefined);
   h.keepOnly(["distortion"]);
   assert.deepEqual(h.levels, { distortion: 0 });
+  h.update({}, to, .4, .1);
+  h.update({ index: true }, to, .4, .3);
+  h.update({}, to, .9, .8);
+  assert.deepEqual(h.marks, { distortion: { x: .3, finger: "index" } }); // marked where it was left
 });

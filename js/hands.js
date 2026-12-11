@@ -261,19 +261,19 @@ export class NoteHand {
  */
 export class EffectHand {
   constructor() { this.clear(); this.release(); }
-  clear() { this.levels = {}; }
+  clear() { this.levels = {}; this.marks = {}; } // marks: where each was left, { x, finger }
   release() { this.finger = null; this.before = null; }
-  /** @param assigned { thumb: "reverb", ring: "", ... }  @param level 0..1 */
-  update(raised, assigned, level) {
+  /** @param assigned { thumb: "reverb", ring: "", ... }  @param level 0..1  @param x 0..1 */
+  update(raised, assigned, level, x) {
     const fresh = FINGERS.filter((f) => raised[f] && !this.before?.[f]);
     if (fresh.length === 1) this.finger = fresh[0]; // several at once is just the hand opening
     if (!raised[this.finger]) this.finger = null;
     this.before = raised;
     const name = assigned[this.finger];
-    if (name) this.levels[name] = level;
+    if (name) { this.levels[name] = level; this.marks[name] = { x, finger: this.finger }; }
   }
   /** Drop effects no finger can reach any more. */
   keepOnly(names) {
-    for (const name in this.levels) if (!names.includes(name)) delete this.levels[name];
+    for (const name in this.levels) if (!names.includes(name)) { delete this.levels[name]; delete this.marks[name]; }
   }
 }
