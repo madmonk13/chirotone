@@ -52,7 +52,7 @@ function roomEcho(ctx, seconds = 3, preDelay = 0.015) {
 }
 const SATURATE = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(3 * (i / 512 - 1)) / Math.tanh(3));
 
-export const VOICE_SLOTS = ["thumb", "index", "middle", "ringPinky"]; // one voice each
+export const VOICE_SLOTS = ["thumb", "index", "middle", "ringPinky", "pinky"]; // one voice each
 
 export class Synth {
   /** Must be constructed inside a click handler, or the browser keeps it silent. */
@@ -62,7 +62,8 @@ export class Synth {
     this.level = new GainNode(ctx, { gain: 0 });
     // Tone-shaping effects sit before the volume control, so moving the volume
     // hand doesn't change their character:
-    //   voiceOut -> clean or drive+saturate -> crushIn -> bitcrusher -> level
+    //   voiceOut -> clean or drive+saturate -> crushIn -> bitcrusher
+    //     -> ring modulator -> tremolo -> filter -> level
     // Space effects go between fxIn and fxOut, so they ring on after the note.
     this.clean = new GainNode(ctx);
     this.drive = new GainNode(ctx);
@@ -82,10 +83,41 @@ export class Synth {
     this.fxIn.connect(this.delaySend).connect(delay).connect(this.fxOut);
     delay.connect(darken).connect(feedback).connect(delay);
     this.fxIn.connect(this.reverbSend).connect(reverb).connect(this.fxOut);
+    const lfo = (frequency) => {
+      const osc = new OscillatorNode(ctx, { frequency });
+      osc.start();
+      return osc;
+    };
+    const into = (source, gain, param) => {
+      const depth = new GainNode(ctx, { gain });
+      source.connect(depth).connect(param);
+      return depth;
+    };
+    // Chorus and flanger: copies whose delay sways, mixed with the original.
+    this.chorusSend = new GainNode(ctx, { gain: 0 });
+    for (const [seconds, sway, rate] of [[0.017, 0.004, 0.7], [0.025, -0.005, 0.9]]) {
+      const copy = new DelayNode(ctx, { delayTime: seconds });
+      into(lfo(rate), sway, copy.delayTime);
+      this.fxIn.connect(this.chorusSend).connect(copy).connect(this.fxOut);
+    }
+    this.flangerSend = new GainNode(ctx, { gain: 0 });
+    const sweep = new DelayNode(ctx, { delayTime: 0.0065 }); // a feedback loop can't go below 3 ms
+    const swirl = new GainNode(ctx, { gain: 0.6 });
+    into(lfo(0.3), 0.0033, sweep.delayTime);
+    this.fxIn.connect(this.flangerSend).connect(sweep).connect(this.fxOut);
+    sweep.connect(swirl).connect(sweep);
+    // Ring modulator and tremolo: the volume itself is swung, very fast or slowly.
+    this.ring = new GainNode(ctx);
+    this.carrier = lfo(440);
+    this.ringDepth = into(this.carrier, 0, this.ring.gain);
+    this.tremolo = new GainNode(ctx);
+    this.tremoloDepth = into(lfo(6), 0, this.tremolo.gain);
+    this.filter = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 20000 });
+    this.ring.connect(this.tremolo).connect(this.filter).connect(this.level);
     ctx.audioWorklet.addModule(new URL("./bitcrusher.js", import.meta.url)).then(() => {
       this.crusher = new AudioWorkletNode(ctx, "bitcrusher", { numberOfInputs: 1, outputChannelCount: [1] });
       crushIn.disconnect();
-      crushIn.connect(this.crusher).connect(this.level);
+      crushIn.connect(this.crusher).connect(this.ring);
     }).catch((e) => { if (ctx.state !== "closed") console.warn("Bitcrusher unavailable:", e); });
     const vibrato = new OscillatorNode(ctx, { frequency: 5.5 });
     this.vibrato = new GainNode(ctx, { gain: 0 });
@@ -93,12 +125,14 @@ export class Synth {
     vibrato.start();
     this.voices = VOICE_SLOTS.map((_, i) => {
       const gain = new GainNode(ctx, { gain: i ? 0 : 1 });
-      const osc = new OscillatorNode(ctx), osc2 = new OscillatorNode(ctx);
+      const osc = new OscillatorNode(ctx), osc2 = new OscillatorNode(ctx), sub = new OscillatorNode(ctx);
       const mix2 = new GainNode(ctx, { gain: 0 }); // the thickening oscillator
+      const subMix = new GainNode(ctx, { gain: 0 }); // the octave below
       osc.connect(gain).connect(this.tone);
       osc2.connect(mix2).connect(gain);
-      for (const o of [osc, osc2]) { this.vibrato.connect(o.detune); o.start(); }
-      return { osc, osc2, mix2, gain };
+      sub.connect(subMix).connect(gain);
+      for (const o of [osc, osc2, sub]) { this.vibrato.connect(o.detune); o.start(); }
+      return { osc, osc2, sub, subMix, mix2, gain };
     });
 
     // tone -> three formant peaks (flat unless the sound uses them) -> voiceOut
@@ -115,7 +149,8 @@ export class Synth {
 
     this.voiceOut.connect(this.clean).connect(crushIn);
     this.voiceOut.connect(this.drive).connect(saturate).connect(this.dirty).connect(crushIn);
-    crushIn.connect(this.level).connect(this.fxIn);
+    crushIn.connect(this.ring);
+    this.level.connect(this.fxIn);
     this.fxIn.connect(this.fxOut).connect(limiter).connect(this.meter).connect(ctx.destination);
     this.setVoice(voice);
     ctx.resume();
@@ -126,9 +161,11 @@ export class Synth {
     const imag = new Float32Array([0, ...v.harmonics]);
     const wave = this.ctx.createPeriodicWave(new Float32Array(imag.length), imag);
     const tuning = v.detune ?? 0, shift = v.shift ?? 0;
-    for (const { osc, osc2, mix2 } of this.voices) {
+    for (const { osc, osc2, sub, mix2 } of this.voices) {
       osc.setPeriodicWave(wave);
       osc2.setPeriodicWave(wave);
+      sub.setPeriodicWave(wave);
+      ramp(sub.detune, shift - 1200);
       ramp(osc.detune, shift - tuning / 2);
       ramp(osc2.detune, shift + tuning / 2);
       ramp(mix2.gain, tuning ? 0.5 : 0); // equal levels would beat down to silence
@@ -138,7 +175,8 @@ export class Synth {
       ramp(f.frequency, hz);
       ramp(f.gain, dB);
     });
-    ramp(this.vibrato.gain, v.vibrato ?? 0);
+    this.ownVibrato = v.vibrato ?? 0;
+    ramp(this.vibrato.gain, this.ownVibrato);
     ramp(this.breath.gain, v.breath ?? 0);
     ramp(this.voiceOut.gain, v.gain);
     this.cutoff = v.cutoff;
@@ -150,7 +188,8 @@ export class Synth {
    * volume: 0..1 hand position; squared so it sounds even to the ear
    * effects: levels 0..1 by name
    */
-  play(voices, { resonance = 0, reverb = 0, delay = 0, distortion = 0, bitcrusher = 0 } = {}) {
+  play(voices, { resonance = 0, reverb = 0, delay = 0, distortion = 0, bitcrusher = 0, chorus = 0,
+    flanger = 0, tremolo = 0, vibrato = 0, filter = 0, ringmod = 0, octave = 0 } = {}) {
     const t = this.ctx.currentTime;
     const ramp = (param, value, seconds) => param.setTargetAtTime(value, t, seconds);
     const lead = voices.at(-1);
@@ -163,11 +202,13 @@ export class Synth {
     const headroom = 1 / Math.sqrt(share.reduce((sum, x) => sum + x * x, 0));
     VOICE_SLOTS.forEach((id, i) => {
       const k = voices.findIndex((v) => v.id === id);
-      const { osc, osc2, gain } = this.voices[i];
+      const { osc, osc2, sub, subMix, gain } = this.voices[i];
       // idle voices shadow the moving one, so they start on pitch instead of swooping
       const { hz } = k < 0 ? lead : voices[k];
       ramp(osc.frequency, hz, 0.015);
       ramp(osc2.frequency, hz, 0.015);
+      ramp(sub.frequency, hz, 0.015);
+      ramp(subMix.gain, 0.9 * octave, 0.04);
       ramp(gain.gain, k < 0 ? 0 : share[k] * headroom, 0.03);
     });
 
@@ -183,6 +224,15 @@ export class Synth {
     if (this.crusher) ramp(this.crusher.parameters.get("amount"), bitcrusher, 0.02);
     ramp(this.delaySend.gain, 0.8 * delay, 0.04);
     ramp(this.reverbSend.gain, 1.8 * reverb, 0.04);
+    ramp(this.chorusSend.gain, 0.6 * chorus, 0.04);
+    ramp(this.flangerSend.gain, 0.9 * flanger, 0.04);
+    ramp(this.tremolo.gain, 1 - tremolo / 2, 0.04); // swings between full and 1 - tremolo
+    ramp(this.tremoloDepth.gain, tremolo / 2, 0.04);
+    ramp(this.vibrato.gain, this.ownVibrato + 80 * vibrato, 0.04);
+    ramp(this.filter.frequency, 20000 * (200 / 20000) ** filter, 0.03); // closes as it goes up
+    ramp(this.ring.gain, 1 - ringmod, 0.03);
+    ramp(this.ringDepth.gain, 1.2 * ringmod, 0.03);
+    ramp(this.carrier.frequency, lead.hz * Math.SQRT2, 0.015); // out of tune with every overtone
     ramp(this.airBand.frequency, Math.min(6000, lead.hz * 2), 0.02);
     const trim = 1 - this.trim * resonance * (1 - ease(distortion)); // the peak is loud, unless distortion flattens it
     ramp(this.level.gain, peak * trim, 0.025);

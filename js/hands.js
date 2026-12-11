@@ -200,28 +200,35 @@ export function speller(root, scale) {
 
 // ---- what the fingers do ----
 
-/** What a hand can raise to switch. Ring and pinky move together, so they count as one. */
-export const CONTROLS = ["thumb", "index", "middle", "ringPinky"];
+/** What a hand can raise to switch: "ringPinky" is the two together, "pinky" is it alone. */
+export const CONTROLS = ["thumb", "index", "middle", "ringPinky", "pinky"];
 
 /**
  * Turns finger extension into raised or not. There is a gap between the two
  * thresholds, and a change has to last a moment, so a flicker does nothing.
+ * The pinky alone has to last longer, as it may be leading the ring finger up.
  */
 export class FingerSwitches {
-  constructor(on = 0.6, off = 0.45, toRaise = 0.06, toLower = 0.12) {
-    Object.assign(this, { on, off, toRaise, toLower });
+  constructor(on = 0.6, off = 0.45, toRaise = 0.06, toLower = 0.12, toRaisePinky = 0.15) {
+    Object.assign(this, { on, off, toRaise, toLower, toRaisePinky });
     this.reset();
   }
   /** @param time in seconds  @returns { thumb: true, ... } */
   update(extension, time) {
-    const reach = { ...extension, ringPinky: (extension.ring + extension.pinky) / 2 };
+    // the ring finger doesn't straighten as far, so it gets a little help
+    const reach = { ...extension, ringPinky: Math.min(extension.ring + 0.1, extension.pinky) };
     for (const f of CONTROLS) {
+      if (f === "pinky") { // not alone with the ring up, nor left over from having been
+        if (this.raised.ringPinky) this.paired = true;
+        else if (extension.pinky < this.off) this.paired = false;
+        if (this.paired || reach.ringPinky > this.on) reach.pinky = 0;
+      }
       const now = this.raised[f], want = reach[f] > (now ? this.off : this.on);
       if (now === undefined) this.raised[f] = want;
       else if (want === now) delete this.since[f];
       else {
         this.since[f] ??= time;
-        if (time - this.since[f] >= (want ? this.toRaise : this.toLower) - 1e-6) {
+        if (time - this.since[f] >= (!want ? this.toLower : f === "pinky" ? this.toRaisePinky : this.toRaise) - 1e-6) {
           this.raised[f] = want;
           delete this.since[f];
         }
@@ -229,7 +236,7 @@ export class FingerSwitches {
     }
     return { ...this.raised };
   }
-  reset() { this.raised = {}; this.since = {}; }
+  reset() { this.raised = {}; this.since = {}; this.paired = false; }
 }
 
 /**

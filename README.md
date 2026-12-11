@@ -22,13 +22,13 @@ Browsers only allow the camera at `localhost` or over HTTPS, so to play on a pho
 
 ## Play it
 
-There are four fingers to raise: thumb, index, middle, and the ring and pinky together. Each has its own voice on the right hand and its own effect on the left. **Raise a finger to switch to it.** Lowering a finger does nothing, so you can close your hand and keep playing whichever you raised last. A closed hand starts out as the thumb.
+There are five ways to raise a finger: thumb, index, middle, ring and pinky together, or pinky alone. Each has its own voice on the right hand and its own effect on the left. **Raise a finger to switch to it.** Lowering a finger does nothing, so you can close your hand and keep playing whichever you raised last. A closed hand starts out as the thumb.
 
 ### Right hand: notes
 
 - Move **sideways** for pitch: low on the left, high on the right.
 - Move **up** for louder, **down** for quieter.
-- **Raise a finger** to leave the current note sounding and switch to that finger's voice, for up to four at once. If it is already sounding, your hand picks it up again.
+- **Raise a finger** to leave the current note sounding and switch to that finger's voice, for up to five at once. If it is already sounding, your hand picks it up again.
 - To **end a note**, switch to it, move right down to 0%, then switch to another finger. To end them all, take your hand out of view for a second.
 
 ### Left hand: effects
@@ -49,10 +49,27 @@ Each voice and effect has its own color: yellows to reds on the right, blues and
 | Lowest note (tonic) | The note at the left edge, and the key of the scale |
 | Range | How many octaves fit across the screen |
 | Snap to | Glide freely, or lock to the chromatic scale, one of the seven modes or the minor pentatonic |
-| Effects by left finger | Give each finger resonance, reverb, delay, distortion, bitcrusher or nothing |
+| Effects by left finger | Give each finger one of the 12 effects below, or nothing |
 | Clear effects | Turn every effect off |
 | Swap hands | Use this if your hands are read the wrong way round |
 | Show camera | Hide the picture but keep the hand outlines |
+
+### Effects
+
+| Effect | Turning it up |
+|---|---|
+| Resonance | Makes one overtone ring out, for a vocal, whistling sound |
+| Reverb | Adds the echo of a big room |
+| Delay | Adds repeating echoes |
+| Distortion | Adds grit, then fuzz |
+| Bitcrusher | Breaks the sound up like an old game console |
+| Chorus | Thickens it, like several players at once |
+| Flanger | Adds a slow, jet-like whoosh |
+| Tremolo | Makes the volume pulse |
+| Vibrato | Makes the pitch wobble |
+| Filter | Muffles it, as if behind a wall |
+| Ring modulator | Turns it metallic and bell-like |
+| Octave down | Adds the note an octave below |
 
 ### If tracking is poor
 

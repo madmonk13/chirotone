@@ -124,8 +124,8 @@ test("raising a finger switches voice; lowering changes nothing", () => {
   assert.equal(go(["ringPinky"], "A3"), "thumb:D3 index:G3 ringPinky:A3");
   assert.equal(go(["ringPinky", "index"], "B3"), "thumb:D3 ringPinky:A3 index:B3"); // pick a held voice back up
   assert.equal(go(["index"], "C4"), "thumb:D3 ringPinky:A3 index:C4");
-  for (const f of ["thumb", "middle"]) { go([], "C4"); go([f], "C4"); }
-  assert.equal(h.voices.length, 4);
+  for (const f of ["thumb", "middle", "pinky"]) { go([], "C4"); go([f], "C4"); }
+  assert.equal(h.voices.length, 5);
 });
 test("a voice turned right down ends when the hand switches away", () => {
   const h = new NoteHand(), go = (up, volume) => h.update(raised(up), { volume }).map((v) => v.id).join(" ");
@@ -159,10 +159,24 @@ test("effects follow the hand while picked, then stay put", () => {
   h.keepOnly(["reverb"]);
   assert.deepEqual(h.levels, { reverb: 1 });
 });
-test("ring and pinky count as one finger, and need both", () => {
-  const up = (ring, pinky) => new FingerSwitches().update({ thumb: 0, index: 0, middle: 0, ring, pinky }, 0).ringPinky;
-  assert.equal(up(1, 1), true);
-  assert.equal(up(.5, .9), true); // one read a little low
-  assert.equal(up(0, 1), false);
-  assert.equal(up(1, 0), false);
+test("ring and pinky together are one finger, pinky alone another", () => {
+  const script = (...steps) => { // [seconds, ring, pinky]; returns each switch in order
+    const sw = new FingerSwitches(), picked = [];
+    let t = 0, before = sw.update({ thumb: 0, index: 0, middle: 0, ring: 0, pinky: 0 }, 0);
+    for (const [seconds, ring, pinky] of steps) for (const end = t + seconds; t < end; t += 1 / 30) {
+      const now = sw.update({ thumb: 0, index: 0, middle: 0, ring, pinky }, t);
+      for (const f in now) if (now[f] && !before[f]) picked.push(f);
+      before = now;
+    }
+    return picked.join(" ");
+  };
+  assert.equal(script([.5, 1, 1]), "ringPinky");
+  assert.equal(script([.5, .55, .9]), "ringPinky");            // ring read a little low
+  assert.equal(script([.5, 0, 1]), "pinky");
+  assert.equal(script([.5, .35, 1]), "pinky");                  // ring dragged up a bit
+  assert.equal(script([.5, 1, 0]), "");                         // ring alone
+  assert.equal(script([.1, 0, 1], [.5, 1, 1]), "ringPinky");    // pinky a little early
+  assert.equal(script([.5, 1, 1], [1, 0, 1], [.5, 0, 0]), "ringPinky"); // ring lowered first
+  assert.equal(script([.5, 1, 1], [.5, 0, 0], [.5, 0, 1]), "ringPinky pinky");
+  assert.equal(script([.5, 0, 1], [.5, 1, 1]), "pinky ringPinky");
 });

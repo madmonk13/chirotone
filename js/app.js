@@ -7,8 +7,8 @@ const COLOURS = { notes: "#f0b04f", effects: "#6fd0bd" };
 // One colour per finger, for the voice or effect it controls. The hand wears the
 // colour of the one it is moving.
 const FINGER_COLOURS = {
-  notes: { thumb: "#ffe03d", index: "#ffb52e", middle: "#ff8a2b", ringPinky: "#ff4a4a" },
-  effects: { thumb: "#8fe85a", index: "#2fd68a", middle: "#22d3d0", ringPinky: "#5b9dff" },
+  notes: { thumb: "#ffe03d", index: "#ffb52e", middle: "#ff8a2b", ringPinky: "#ff6040", pinky: "#ff4261" },
+  effects: { thumb: "#8fe85a", index: "#2fd68a", middle: "#22d3d0", ringPinky: "#45a9ff", pinky: "#7f8cff" },
 };
 // Playing area, as fractions of the view. The margins are about a hand wide, so
 // a hand on the end notes is still fully in the picture.
@@ -24,6 +24,13 @@ const EFFECTS = {
   delay: { label: "Delay", short: "Delay" },
   distortion: { label: "Distortion", short: "Dist" },
   bitcrusher: { label: "Bitcrusher", short: "Crush" },
+  chorus: { label: "Chorus", short: "Chor" },
+  flanger: { label: "Flanger", short: "Flng" },
+  tremolo: { label: "Tremolo", short: "Trem" },
+  vibrato: { label: "Vibrato", short: "Vib" },
+  filter: { label: "Filter", short: "Filt" },
+  ringmod: { label: "Ring modulator", short: "Mod" },
+  octave: { label: "Octave down", short: "Oct" },
 };
 
 const video = $("video"), stage = $("stage"), ctx2d = $("overlay").getContext("2d");
@@ -103,7 +110,7 @@ function onResult(result, time) {
 
 // ---- meters and menus ----
 
-const CONTROL_NAMES = { thumb: "Thumb", index: "Index", middle: "Middle", ringPinky: "Ring + pinky" };
+const CONTROL_NAMES = { thumb: "Thumb", index: "Index", middle: "Middle", ringPinky: "Ring + pinky", pinky: "Pinky" };
 const effectMenus = {};
 const saved = (key, fallback) => {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return fallback; }
@@ -111,7 +118,9 @@ const saved = (key, fallback) => {
 const chosen = saved("effects", {
   thumb: "reverb", index: "distortion", middle: "resonance",
 });
-chosen.ringPinky ??= chosen.pinky || chosen.ring || "delay"; // they used to be separate
+const spare = () => Object.keys(EFFECTS).find((name) => !Object.values(chosen).includes(name)) ?? "";
+chosen.ringPinky ??= chosen.ring || spare(); // settings saved before these two fingers existed
+chosen.pinky ??= spare();
 const assignedEffects = () => Object.fromEntries(CONTROLS.map((f) => [f, effectMenus[f].value]));
 function effectsChanged() {
   localStorage.setItem("effects", JSON.stringify(assignedEffects()));
