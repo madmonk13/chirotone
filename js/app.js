@@ -193,6 +193,7 @@ for (const [role, order] of [
 // ---- drawing ----
 
 let debugPinch = false;
+const handTrail = { notes: [], effects: [] };
 document.addEventListener("keydown", (e) => {
   if (e.key === "d" && !e.target.matches("input, select")) debugPinch = !debugPinch;
 });
@@ -277,21 +278,39 @@ function render(d) {
     ["effects", d.effectHand, d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`, d.effectsHeld, d.effectsChoice, d.effectsGesture, d.effectsProgress, d.effectsOkProgress],
     ["notes",   d.noteHand,   moving?.id,    moving && spell(moving.midi).full,                                                   d.notesHeld,  d.notesChoice,  d.notesGesture,  d.notesProgress,  d.notesOkProgress],
   ]) {
-    if (!hand) continue;
+    if (!hand) { handTrail[role] = []; continue; }
     const at = hand.landmarks.map((p) => [p.x * W, p.y * H]);
     const colour = held ? "rgba(243,234,223,0.4)" : choosing ? "#b3a496" : (FINGER_COLOURS[role][active] ?? COLOURS[role]);
-    ctx2d.strokeStyle = ctx2d.fillStyle = colour;
-    ctx2d.lineWidth = 3;
-    ctx2d.lineCap = ctx2d.lineJoin = "round";
-    ctx2d.globalAlpha = 0.8;
-    for (const bones of BONES) {
-      ctx2d.beginPath();
-      for (const i of bones) ctx2d.lineTo(...at[i]);
-      ctx2d.stroke();
-    }
+    ctx2d.fillStyle = colour;
+
+    // Tapered tube silhouette with motion trail
+    const tr = handTrail[role];
+    tr.push(at);
+    if (tr.length > 4) tr.shift();
+    const hs = Math.max(20, Math.hypot(at[9][0] - at[0][0], at[9][1] - at[0][1]));
+    const drawTubes = (pts, alpha) => {
+      ctx2d.strokeStyle = colour;
+      ctx2d.lineCap = "round";
+      ctx2d.lineJoin = "round";
+      for (const bones of BONES) {
+        for (let s = 0, n = bones.length - 1; s < n; s++) {
+          const t = n > 1 ? s / (n - 1) : 0.5;
+          ctx2d.lineWidth = Math.max(4, hs * (0.44 - 0.26 * t));
+          ctx2d.globalAlpha = alpha;
+          ctx2d.beginPath();
+          ctx2d.moveTo(...pts[bones[s]]);
+          ctx2d.lineTo(...pts[bones[s + 1]]);
+          ctx2d.stroke();
+        }
+      }
+    };
+    tr.forEach((pts, i) => drawTubes(pts, (i + 1) / tr.length * 0.22));
+    drawTubes(at, 0.85);
+
+    // Active fingertip marker
     ctx2d.globalAlpha = 1;
     const tips = active === "ringPinky" ? ["ring", "pinky"] : [active];
-    FINGERS.forEach((f, i) => { dot(...at[4 + i * 4], tips.includes(f) ? 10 : 4); ctx2d.fill(); });
+    FINGERS.forEach((f, i) => { if (tips.includes(f)) { dot(...at[4 + i * 4], 8); ctx2d.fill(); } });
     const ctrlOf = { thumb: "thumb", index: "index", middle: "middle", ring: "ringPinky", pinky: "pinky" };
     const pending = role === "notes" ? d.notesPending : d.effectsPending;
     ctx2d.lineWidth = 2;
@@ -334,7 +353,7 @@ function render(d) {
         { ctrl: "middle",    val: extension.middle, thresh: 0.5,  lbl: "ext.m" },
         { ctrl: "ringPinky", val: extension.ring,   thresh: 0.4,  lbl: "ext.r" },
         { ctrl: "pinky",     val: extension.pinky,  thresh: 0.5,  lbl: "ext.p" },
-        { ctrl: "index",     val: pinch.index ?? 0, thresh: 0.75, lbl: "pch.i" },
+        { ctrl: "index",     val: pinch.index ?? 0, thresh: 0.65, lbl: "pch.i" },
       ];
       const bW = 12, gap = 3, maxH = 48;
       const totalW = slots.length * (bW + gap) - gap;

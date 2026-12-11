@@ -48,9 +48,10 @@ export function fingerFeatures(lm, world, aspect) {
   const sideways = (out[0] * across[0] + out[1] * across[1]) / (len(across) || 1);
   extension.thumb = unlerp(0.3, 0.65, sideways / palm);
 
-  const palm3d = len(sub(world[9], world[0])) || 1;
   for (const f in JOINTS) {
-    pinch[f] = 1 - unlerp(0.25, 1, len(sub(world[JOINTS[f][1]], world[4])) / palm3d);
+    // 2D image-space pinch is more reliable than world-space at frame edges,
+    // where depth estimates degrade; normalise by the same 2D palm size.
+    pinch[f] = 1 - unlerp(0.3, 1.1, dist(JOINTS[f][1], 4) / palm);
   }
   const spread = unlerp(8, 45, angle(sub(world[6], world[5]), sub(world[18], world[17])));
   return { extension, pinch, spread };
