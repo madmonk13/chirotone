@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chirotone</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div id="stageWrap">
+    <div id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <div id="intro">
+        <h1>Chirotone</h1>
+        <p><b class="p">Right hand</b> moves sideways for pitch: further right is higher.<br>
+           <b class="v">Left hand</b> moves up and down for volume: higher is louder.</p>
+        <div class="buttons">
+          <button id="startCam" class="primary">Start camera</button>
+          <button id="startMouse">Play with the mouse</button>
+        </div>
+        <p id="message" role="status">Video stays on this computer. Turn your speakers down a little first.</p>
+      </div>
+    </div>
+  </div>
+  <section id="panel">
+    <div id="readout">
+      <div id="note">–</div>
+      <div id="detail">silent</div>
+    </div>
+    <div class="fingers" id="fVolume"><h2 class="v">Left hand fingers</h2></div>
+    <div class="fingers" id="fPitch"><h2 class="p">Right hand fingers</h2></div>
+    <form id="controls">
+      <label>Sound <select id="voice"><option value="classic">Classic</option><option value="pure">Pure</option><option value="cello">Cello</option></select></label>
+      <label>Lowest note <select id="root"><option value="36">C2</option><option value="48" selected>C3</option><option value="60">C4</option></select></label>
+      <label>Range <select id="octaves"><option value="1">1 octave</option><option value="2" selected>2 octaves</option><option value="3">3 octaves</option><option value="4">4 octaves</option></select></label>
+      <label>Snap to <select id="scale"><option value="off">Nothing (free)</option><option value="chromatic">Every note</option><option value="major">C major</option><option value="minorPentatonic">C minor pentatonic</option></select></label>
+      <button type="button" id="stop" disabled>Stop</button>
+    </form>
+  </section>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
