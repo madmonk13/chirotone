@@ -22,19 +22,22 @@ Browsers only allow the camera at `localhost` or over HTTPS, so to play on a pho
 
 ## Play it
 
+There are four fingers to raise: thumb, index, middle, and the ring and pinky together. Each has its own voice on the right hand and its own effect on the left. **Raise a finger to switch to it.** Lowering a finger does nothing, so you can close your hand and keep playing whichever you raised last. A closed hand starts out as the thumb.
+
 ### Right hand: notes
 
 - Move **sideways** for pitch: low on the left, high on the right.
 - Move **up** for louder, **down** for quieter.
-- **Raise a finger** to leave the current note sounding and start another, which your hand now moves. Each finger adds one, for up to six notes at once.
-- **Lower a finger** to end its note. A closed hand plays a single note.
-
-A hand that appears already open plays one note. Lower a finger and raise it again to add its note.
+- **Raise a finger** to leave the current note sounding and switch to that finger's voice, for up to four at once. If it is already sounding, your hand picks it up again.
+- To **end a note**, switch to it, move right down to 0%, then switch to another finger. To end them all, take your hand out of view for a second.
 
 ### Left hand: effects
 
-- **Raise a finger** to take hold of its effect, then move up or down to set the level.
-- **Lower it, or raise another**, and the effect stays where you left it.
+- Move **up or down** to set the level of the current effect.
+- **Raise a finger** to switch to its effect. The last one stays where you left it, even if your hand leaves the picture.
+- A finger set to **None** is a safe place to park: switch to it and your hand changes nothing.
+
+If a hand comes into view with fingers already up, they don't count until you lower and raise them.
 
 Each voice and effect has its own color: yellows to reds on the right, blues and greens on the left. Your hand takes the color of whatever it is moving, and rings mark the notes and effects you have left in place.
 

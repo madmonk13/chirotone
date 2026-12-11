@@ -200,6 +200,9 @@ export function speller(root, scale) {
 
 // ---- what the fingers do ----
 
+/** What a hand can raise to switch. Ring and pinky move together, so they count as one. */
+export const CONTROLS = ["thumb", "index", "middle", "ringPinky"];
+
 /**
  * Turns finger extension into raised or not. There is a gap between the two
  * thresholds, and a change has to last a moment, so a flicker does nothing.
@@ -211,8 +214,9 @@ export class FingerSwitches {
   }
   /** @param time in seconds  @returns { thumb: true, ... } */
   update(extension, time) {
-    for (const f of FINGERS) {
-      const now = this.raised[f], want = extension[f] > (now ? this.off : this.on);
+    const reach = { ...extension, ringPinky: (extension.ring + extension.pinky) / 2 };
+    for (const f of CONTROLS) {
+      const now = this.raised[f], want = reach[f] > (now ? this.off : this.on);
       if (now === undefined) this.raised[f] = want;
       else if (want === now) delete this.since[f];
       else {
@@ -229,48 +233,50 @@ export class FingerSwitches {
 }
 
 /**
- * The notes hand. A closed hand plays one voice. Raising a finger leaves that
- * voice where it is and starts another for the hand to move, and so on. Lowering
- * a finger ends its voice; the hand always moves the newest one left.
+ * Which finger's voice or effect a hand is moving: the one raised last, or the
+ * thumb to begin with. Lowering fingers changes nothing, so a fist keeps it.
  */
-export class NoteHand {
+class FingerPicker {
   constructor() { this.reset(); }
-  reset() { this.order = ["hand"]; this.at = {}; this.ignored = null; }
-  /**
-   * @param raised { thumb: true, ... }  @param position anything, e.g. { midi, volume }
-   * @returns [{ id: "hand" | finger, ...position }], oldest first; the hand is moving the last one
-   */
-  update(raised, position) {
-    const up = FINGERS.filter((f) => raised[f]);
-    // Fingers already up when the hand appears don't count until lowered, or an
-    // open hand would start six voices at once.
-    this.ignored = this.ignored ? this.ignored.filter((f) => raised[f]) : up;
-    this.order = this.order.filter((id) => id === "hand" || raised[id]);
-    for (const f of up) {
-      if (!this.order.includes(f) && !this.ignored.includes(f)) { this.order.push(f); this.at[f] = position; }
+  reset() { this.finger = "thumb"; this.release(); }
+  /** The hand has gone. Fingers already up when it returns don't count as raised. */
+  release() { this.before = null; }
+  pick(raised) {
+    if (this.before) {
+      const fresh = CONTROLS.filter((f) => raised[f] && !this.before[f]);
+      if (fresh.length === 1) this.finger = fresh[0]; // several at once is just the hand opening
     }
-    this.at[this.order.at(-1)] = position;
-    return this.order.map((id) => ({ id, ...this.at[id] }));
+    this.before = raised;
+    return this.finger;
   }
 }
 
 /**
- * The effects hand. Raising a finger takes hold of that finger's effect, which
- * then follows the hand until the finger is lowered or another is raised.
- * Effects stay where they were left.
+ * The notes hand. It moves one finger's voice; the others hold where they were
+ * left. A voice ends by being turned right down before switching to another.
  */
-export class EffectHand {
-  constructor() { this.clear(); this.release(); }
+export class NoteHand extends FingerPicker {
+  reset() { super.reset(); this.voices = []; }
+  /**
+   * @param raised { thumb: true, ... }  @param position { volume, ... }
+   * @returns [{ id: finger, ...position }]; the hand is moving the last one
+   */
+  update(raised, position) {
+    const id = this.pick(raised);
+    this.voices = this.voices.filter((v) => v.id !== id && v.volume > 0.005);
+    this.voices.push({ id, ...position });
+    return [...this.voices];
+  }
+}
+
+/** The effects hand. It moves one finger's effect; the others stay where they were left. */
+export class EffectHand extends FingerPicker {
+  reset() { super.reset(); this.clear(); }
   clear() { this.levels = {}; this.marks = {}; } // marks: where each was left, { x, finger }
-  release() { this.finger = null; this.before = null; }
-  /** @param assigned { thumb: "reverb", ring: "", ... }  @param level 0..1  @param x 0..1 */
+  /** @param assigned { thumb: "reverb", index: "", ... }  @param level 0..1  @param x 0..1 */
   update(raised, assigned, level, x) {
-    const fresh = FINGERS.filter((f) => raised[f] && !this.before?.[f]);
-    if (fresh.length === 1) this.finger = fresh[0]; // several at once is just the hand opening
-    if (!raised[this.finger]) this.finger = null;
-    this.before = raised;
-    const name = assigned[this.finger];
-    if (name) { this.levels[name] = level; this.marks[name] = { x, finger: this.finger }; }
+    const finger = this.pick(raised), name = assigned[finger];
+    if (name) { this.levels[name] = level; this.marks[name] = { x, finger }; }
   }
   /** Drop effects no finger can reach any more. */
   keepOnly(names) {

@@ -1,14 +1,14 @@
-import { EffectHand, FINGERS, FingerSwitches, HandRoles, NoteHand, OneEuro, SCALES, fingerFeatures, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
+import { CONTROLS, EffectHand, FINGERS, FingerSwitches, HandRoles, NoteHand, OneEuro, SCALES, fingerFeatures, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
 import { Synth, VOICES, VOICE_SLOTS } from "./synth.js";
 import { Tracker, preload } from "./tracker.js";
 
 const $ = (id) => document.getElementById(id);
 const COLOURS = { notes: "#f0b04f", effects: "#6fd0bd" };
 // One colour per finger, for the voice or effect it controls. The hand wears the
-// colour of the one it is moving; "hand" is a closed hand.
+// colour of the one it is moving.
 const FINGER_COLOURS = {
-  notes: { hand: "#fff0b8", thumb: "#ffe03d", index: "#ffb52e", middle: "#ff8a2b", ring: "#ff6040", pinky: "#ff4261" },
-  effects: { hand: "#cfeef2", thumb: "#8fe85a", index: "#2fd68a", middle: "#22d3d0", ring: "#45a9ff", pinky: "#7f8cff" },
+  notes: { thumb: "#ffe03d", index: "#ffb52e", middle: "#ff8a2b", ringPinky: "#ff4a4a" },
+  effects: { thumb: "#8fe85a", index: "#2fd68a", middle: "#22d3d0", ringPinky: "#5b9dff" },
 };
 // Playing area, as fractions of the view. The margins are about a hand wide, so
 // a hand on the end notes is still fully in the picture.
@@ -39,9 +39,9 @@ const settings = () => ({ root: +$("root").value, span: +$("octaves").value * 12
 /**
  * Each frame is also sent as a "chirotone" event on window:
  *   { time, voices, effects, effectMarks, controlling, noteHand, effectHand }
- * voices: [{ id, midi, volume }], oldest first; the hand is moving the last one
+ * voices: [{ id, midi, volume }], id being a finger; the hand is moving the last one
  * effects: { name: level }    effectMarks: { name: { x, finger } }, where each was left
- * controlling: the finger whose effect is being set, or null
+ * controlling: the finger whose effect the left hand moves
  * each hand: null or { x, y, landmarks, fingers: { extension, pinch, spread } }
  * Levels and positions are all 0..1.
  */
@@ -103,20 +103,22 @@ function onResult(result, time) {
 
 // ---- meters and menus ----
 
+const CONTROL_NAMES = { thumb: "Thumb", index: "Index", middle: "Middle", ringPinky: "Ring + pinky" };
 const effectMenus = {};
 const saved = (key, fallback) => {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return fallback; }
 };
 const chosen = saved("effects", {
-  thumb: "reverb", index: "distortion", middle: "resonance", ring: "delay", pinky: "bitcrusher",
+  thumb: "reverb", index: "distortion", middle: "resonance",
 });
-const assignedEffects = () => Object.fromEntries(FINGERS.map((f) => [f, effectMenus[f].value]));
+chosen.ringPinky ??= chosen.pinky || chosen.ring || "delay"; // they used to be separate
+const assignedEffects = () => Object.fromEntries(CONTROLS.map((f) => [f, effectMenus[f].value]));
 function effectsChanged() {
   localStorage.setItem("effects", JSON.stringify(assignedEffects()));
   effectHand.keepOnly(Object.values(assignedEffects()));
   if (!synth) idle();
 }
-for (const f of FINGERS) {
+for (const f of CONTROLS) {
   const label = document.createElement("label");
   const menu = (effectMenus[f] = document.createElement("select"));
   menu.add(new Option("None", ""));
@@ -124,20 +126,20 @@ for (const f of FINGERS) {
   menu.value = chosen[f];
   if (menu.selectedIndex < 0) menu.value = "";
   menu.onchange = effectsChanged;
-  label.append(f[0].toUpperCase() + f.slice(1), menu);
+  label.append(CONTROL_NAMES[f], menu);
   $("clearEffects").before(label);
 }
 $("clearEffects").onclick = () => effectHand.clear();
 
 const cells = { notes: {}, effects: {} };
 for (const [role, order] of [
-  ["effects", [...FINGERS].reverse()], // as your left hand looks on screen: pinky to thumb
+  ["effects", [...CONTROLS].reverse()], // as your left hand looks on screen: thumb on the right
   ["notes", VOICE_SLOTS],
 ]) {
   for (const id of order) {
     const el = document.createElement("div");
     el.className = "cell";
-    el.innerHTML = `<div class="bar"><i></i></div><b></b><span class="name">${id}</span>`;
+    el.innerHTML = `<div class="bar"><i></i></div><b></b><span class="name">${CONTROL_NAMES[id].toLowerCase()}</span>`;
     el.style.setProperty("--hand", FINGER_COLOURS[role][id]);
     $(`${role}Cells`).append(el);
     const bar = el.querySelector("i"), text = el.querySelector("b");
@@ -227,13 +229,13 @@ function render(d) {
   }
   for (const v of d.voices.slice(0, -1)) ring(noteX(v.midi), levelY(v.volume), FINGER_COLOURS.notes[v.id], spell(v.midi).full);
   // hands
-  for (const [role, hand, up, active, says] of [
-    ["effects", d.effectHand, [d.controlling], d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`],
-    ["notes", d.noteHand, d.voices.map((v) => v.id), moving?.id, moving && spell(moving.midi).full],
+  for (const [role, hand, active, says] of [
+    ["effects", d.effectHand, d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`],
+    ["notes", d.noteHand, moving?.id, moving && spell(moving.midi).full],
   ]) {
     if (!hand) continue;
     const at = hand.landmarks.map((p) => [p.x * W, p.y * H]);
-    const colours = FINGER_COLOURS[role], colour = colours[active] ?? colours.hand;
+    const colour = FINGER_COLOURS[role][active] ?? COLOURS[role];
     ctx2d.strokeStyle = ctx2d.fillStyle = colour;
     ctx2d.lineWidth = 3;
     ctx2d.lineCap = ctx2d.lineJoin = "round";
@@ -244,7 +246,8 @@ function render(d) {
       ctx2d.stroke();
     }
     ctx2d.globalAlpha = 1;
-    FINGERS.forEach((f, i) => { dot(...at[4 + i * 4], up.includes(f) ? 10 : 4); ctx2d.fill(); });
+    const tips = active === "ringPinky" ? ["ring", "pinky"] : [active];
+    FINGERS.forEach((f, i) => { dot(...at[4 + i * 4], tips.includes(f) ? 10 : 4); ctx2d.fill(); });
     dot(hand.x * W, hand.y * H, 9);
     ctx2d.fill();
     if (says) label(says, hand.x * W, Math.max(...at.map((p) => p[1])) + 26, colour, small ? 16 : 20);
@@ -266,9 +269,9 @@ function render(d) {
     const v = d.voices.find((w) => w.id === id);
     cells.notes[id](v?.volume ?? 0, v ? spell(v.midi).full : "–", v ? (v === moving ? "on moving" : "on") : "");
   }
-  for (const f of FINGERS) {
+  for (const f of CONTROLS) {
     const name = effectMenus[f].value, level = d.effects[name] ?? 0;
-    cells.effects[f](level, EFFECTS[name]?.short ?? "–", f === d.controlling && name ? "on moving" : level ? "on" : "");
+    cells.effects[f](level, EFFECTS[name]?.short ?? "–", d.effectHand && f === d.controlling ? "on moving" : level ? "on" : "");
   }
   if (!moving) {
     $("note").textContent = "–";
@@ -308,8 +311,7 @@ function begin() {
   noteSwitches.reset();
   noteHand.reset();
   effectSwitches.reset();
-  effectHand.release();
-  effectHand.clear();
+  effectHand.reset();
   $("startCam").disabled = true;
   $("stop").disabled = false;
 }

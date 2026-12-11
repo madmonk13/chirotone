@@ -114,39 +114,55 @@ test("fingers: a flicker does nothing, a real change counts", () => {
   sw.update(x, .7);
   assert.equal(sw.update(x, .82).index, false);
 });
-test("raising fingers holds the note and starts another", () => {
-  const h = new NoteHand(), go = (up, p) => h.update(Object.fromEntries(up.map((f) => [f, true])), { p }).map((v) => `${v.id}:${v.p}`).join(" ");
-  assert.equal(go([], "D3"), "hand:D3");
-  assert.equal(go(["index"], "D3"), "hand:D3 index:D3");
-  assert.equal(go(["index"], "F3"), "hand:D3 index:F3");
-  assert.equal(go(["index", "thumb"], "F3"), "hand:D3 index:F3 thumb:F3");
-  assert.equal(go(["index", "thumb"], "A3"), "hand:D3 index:F3 thumb:A3");
-  assert.equal(go(["thumb"], "B3"), "hand:D3 thumb:B3");  // lowering a held finger ends its note
-  assert.equal(go([], "C4"), "hand:C4");                  // closed: one voice, under the hand
-  assert.equal(go(["thumb", "index", "middle", "ring", "pinky"], "C4").split(" ").length, 6);
+const raised = (up) => Object.fromEntries(up.map((f) => [f, true]));
+test("raising a finger switches voice; lowering changes nothing", () => {
+  const h = new NoteHand(), go = (up, p, volume = .5) => h.update(raised(up), { p, volume }).map((v) => `${v.id}:${v.p}`).join(" ");
+  assert.equal(go([], "D3"), "thumb:D3");                   // a fist starts as the thumb
+  assert.equal(go(["index"], "D3"), "thumb:D3 index:D3");
+  assert.equal(go(["index"], "F3"), "thumb:D3 index:F3");
+  assert.equal(go([], "G3"), "thumb:D3 index:G3");          // and then keeps the current one
+  assert.equal(go(["ringPinky"], "A3"), "thumb:D3 index:G3 ringPinky:A3");
+  assert.equal(go(["ringPinky", "index"], "B3"), "thumb:D3 ringPinky:A3 index:B3"); // pick a held voice back up
+  assert.equal(go(["index"], "C4"), "thumb:D3 ringPinky:A3 index:C4");
+  for (const f of ["thumb", "middle"]) { go([], "C4"); go([f], "C4"); }
+  assert.equal(h.voices.length, 4);
 });
-test("a hand that appears open is one voice until a finger is lowered and raised", () => {
-  const h = new NoteHand(), ids = (o) => h.update(o, {}).map((v) => v.id);
-  assert.deepEqual(ids({ index: true, middle: true }), ["hand"]);
-  assert.deepEqual(ids({ middle: true }), ["hand"]);
-  assert.deepEqual(ids({ index: true, middle: true }), ["hand", "index"]);
+test("a voice turned right down ends when the hand switches away", () => {
+  const h = new NoteHand(), go = (up, volume) => h.update(raised(up), { volume }).map((v) => v.id).join(" ");
+  go([], .5);
+  assert.equal(go(["index"], 0), "thumb index"); // still in hand, so it can come back up
+  assert.equal(go([], .4), "thumb index");
+  go([], 0);
+  assert.equal(go(["middle"], 0), "thumb middle");
+  h.reset();
+  assert.equal(go([], .5), "thumb");
 });
-test("effects follow the hand only while held, then stay put", () => {
-  const h = new EffectHand(), to = { thumb: "reverb", index: "distortion", middle: "resonance", ring: "", pinky: "reverb" };
-  const go = (up, level) => { h.update(Object.fromEntries(up.map((f) => [f, true])), to, level); return { ...h.levels }; };
-  assert.deepEqual(go([], .9), {});
-  assert.deepEqual(go(["index"], .5), { distortion: .5 });
-  assert.deepEqual(go(["index", "middle"], .8), { distortion: .5, resonance: .8 });
-  assert.deepEqual(go(["index"], .1), { distortion: .5, resonance: .8 }); // lowering doesn't regrab
-  assert.deepEqual(go([], .1), { distortion: .5, resonance: .8 });
-  assert.deepEqual(go(["index"], 0), { distortion: 0, resonance: .8 });
+test("fingers already up when a hand appears don't switch anything", () => {
+  const h = new NoteHand(), ids = (up) => h.update(raised(up), { volume: 1 }).map((v) => v.id);
+  assert.deepEqual(ids(["index", "middle"]), ["thumb"]);
+  assert.deepEqual(ids(["middle"]), ["thumb"]);
+  assert.deepEqual(ids(["index", "middle"]), ["thumb", "index"]);
+  assert.deepEqual(ids(["index", "middle", "ringPinky", "thumb"]), ["thumb", "index"]); // hand thrown open
+});
+test("effects follow the hand while picked, then stay put", () => {
+  const h = new EffectHand(), to = { thumb: "reverb", index: "distortion", middle: "resonance", ringPinky: "" };
+  const go = (up, level, x = .5) => { h.update(raised(up), to, level, x); return { ...h.levels }; };
+  assert.deepEqual(go([], .9), { reverb: .9 });
+  assert.deepEqual(go(["index"], .5), { reverb: .9, distortion: .5 });
+  assert.deepEqual(go([], .6), { reverb: .9, distortion: .6 });
+  assert.deepEqual(go(["middle"], .8, .2), { reverb: .9, distortion: .6, resonance: .8 });
+  assert.deepEqual(go(["ringPinky"], .1, .7), { reverb: .9, distortion: .6, resonance: .8 }); // no effect there
+  assert.deepEqual(h.marks.resonance, { x: .2, finger: "middle" }); // marked where it was left
+  go(["middle"], .8); go(["middle", "thumb"], .3);
   h.release(); // hand left the picture
-  assert.deepEqual(go(["thumb", "index", "middle"], 1), { distortion: 0, resonance: .8 }); // came back open
-  assert.equal(go(["index"], 1).reverb, undefined);
-  h.keepOnly(["distortion"]);
-  assert.deepEqual(h.levels, { distortion: 0 });
-  h.update({}, to, .4, .1);
-  h.update({ index: true }, to, .4, .3);
-  h.update({}, to, .9, .8);
-  assert.deepEqual(h.marks, { distortion: { x: .3, finger: "index" } }); // marked where it was left
+  assert.equal(go(["thumb", "index"], 1).reverb, 1); // and comes back to the same effect
+  h.keepOnly(["reverb"]);
+  assert.deepEqual(h.levels, { reverb: 1 });
+});
+test("ring and pinky count as one finger, and need both", () => {
+  const up = (ring, pinky) => new FingerSwitches().update({ thumb: 0, index: 0, middle: 0, ring, pinky }, 0).ringPinky;
+  assert.equal(up(1, 1), true);
+  assert.equal(up(.5, .9), true); // one read a little low
+  assert.equal(up(0, 1), false);
+  assert.equal(up(1, 0), false);
 });

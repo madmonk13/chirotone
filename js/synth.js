@@ -52,7 +52,7 @@ function roomEcho(ctx, seconds = 3, preDelay = 0.015) {
 }
 const SATURATE = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(3 * (i / 512 - 1)) / Math.tanh(3));
 
-export const VOICE_SLOTS = ["hand", "thumb", "index", "middle", "ring", "pinky"]; // one voice each
+export const VOICE_SLOTS = ["thumb", "index", "middle", "ringPinky"]; // one voice each
 
 export class Synth {
   /** Must be constructed inside a click handler, or the browser keeps it silent. */
