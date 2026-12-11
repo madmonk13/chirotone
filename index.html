@@ -27,6 +27,14 @@
         <p id="message" role="status">Video stays on this device. Turn the volume down a little first.</p>
       </div>
     </div>
+    <div id="walkthrough" hidden>
+      <div id="wtDots"></div>
+      <p id="wtText"></p>
+      <div id="wtActions">
+        <button type="button" id="wtSkip">Skip step</button>
+        <button type="button" id="wtDismiss">Skip tutorial</button>
+      </div>
+    </div>
   </div>
   <section id="bar" aria-label="Now playing">
     <div class="cells effects" id="effectsCells"><h2>Effects</h2></div>
@@ -55,6 +63,7 @@
     </fieldset>
     <label class="check"><input type="checkbox" id="swapHands"> Swap hands</label>
     <label class="check"><input type="checkbox" id="showCamera" checked> Show camera</label>
+    <button type="button" id="showTutorial">Show tutorial</button>
   </form>
 </main>
 <script type="module" src="js/app.js"></script>

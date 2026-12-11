@@ -57,6 +57,32 @@ h1 { margin:0; font-size:clamp(28px,5vw,46px); font-weight:600; letter-spacing:-
 .cell.moving .bar { box-shadow:0 0 0 2px var(--hand); }
 .cell.moving .bar i { opacity:1; }
 
+/* ---- walkthrough overlay ---- */
+#walkthrough {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(400px, calc(100% - 24px));
+  background: rgba(31,26,23,0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: grid;
+  gap: 10px;
+  z-index: 1;
+}
+#wtDots { display:flex; gap:5px; align-items:center; }
+#wtDots span { width:7px; height:7px; border-radius:50%; background:var(--line); transition:background 0.2s; }
+#wtDots span.active { background:var(--text); }
+#wtDots span.done { background:var(--dim); }
+#wtText { margin:0; font-size:15px; font-weight:500; line-height:1.4; }
+#wtActions { display:flex; justify-content:space-between; gap:8px; }
+#wtSkip { background:var(--notes); border-color:var(--notes); color:#241804; font-weight:600; font-size:13px; padding:6px 12px; }
+#wtDismiss { background:transparent; border-color:transparent; color:var(--dim); font-size:13px; padding:6px 12px; }
+#showTutorial { width:100%; margin-top:4px; }
+
 /* ---- settings: always open on a roomy screen ---- */
 #settings { grid-area:settings; overflow:auto; padding:20px; background:var(--panel); border-left:1px solid var(--line); }
 #settingsHead, #openSettings { display:none; }

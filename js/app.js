@@ -1,6 +1,7 @@
 import { CONTROLS, EffectHand, FINGERS, FingerSwitches, GesturePicker, HandRoles, NoteHand, OneEuro, SCALES, fingerFeatures, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
 import { Synth, VOICES, VOICE_SLOTS } from "./synth.js";
 import { Tracker, preload } from "./tracker.js";
+import { Walkthrough } from "./walkthrough.js";
 
 const $ = (id) => document.getElementById(id);
 const COLOURS = { notes: "#f0b04f", effects: "#6fd0bd" };
@@ -35,6 +36,7 @@ const EFFECTS = {
 
 const video = $("video"), stage = $("stage"), ctx2d = $("overlay").getContext("2d");
 const tracker = new Tracker(video);
+const walkthrough = new Walkthrough($("walkthrough"));
 const noteSwitches = new FingerSwitches(), effectSwitches = new FingerSwitches();
 const noteGesturePicker = new GesturePicker(), effectGesturePicker = new GesturePicker();
 const NORAISED = Object.fromEntries(CONTROLS.map((f) => [f, false]));
@@ -450,6 +452,7 @@ $("startCam").onclick = async () => {
     if (synth !== mine) return;
     tracker.stream.getVideoTracks()[0].onended = () => { stop(); say("The camera was disconnected. Reconnect it and start again.", true); };
     $("intro").hidden = true;
+    walkthrough.start();
   } catch (e) {
     if (synth !== mine) return;
     console.error(e);
@@ -458,6 +461,7 @@ $("startCam").onclick = async () => {
   }
 };
 $("stop").onclick = () => { stop(); say("Stopped. Start again whenever you like."); };
+$("showTutorial").onclick = () => { walkthrough.restart(); showSettings(false); };
 
 // fill the space available, at the camera's own shape once it is on
 function fitStage() {
