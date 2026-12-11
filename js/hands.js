@@ -75,20 +75,27 @@ export class OneEuro {
 }
 
 /**
- * Decide which hand is the pitch hand and which the volume hand.
- * A new hand takes its role from the side of the screen it appears on; after
- * that it keeps the role by continuity, so it may cross the divider freely,
- * and survives a few missed detections (`patience`, in frames).
+ * Decide which hand plays notes (the right) and which sets effects (the left),
+ * wherever they are on screen. Each hand keeps its job by continuity, through
+ * brief dropouts too, unless the tracker keeps insisting it is the other hand.
  */
-export class RoleAssigner {
-  constructor(divider = 0.38, reach = 0.2, patience = 10) {
-    Object.assign(this, { divider, reach, patience, last: { pitch: null, volume: null }, missed: { pitch: 0, volume: 0 } });
+export class HandRoles {
+  constructor(reach = 0.2, patience = 10) {
+    Object.assign(this, { reach, patience });
+    this.last = { notes: null, effects: null };
+    this.missed = { notes: 0, effects: 0 };
+    this.wrong = { notes: 0, effects: 0 };
   }
-  /** @param palms [{x,y}] in mirrored screen coords. @returns {pitch, volume} indices or null */
+  /** @param palms [{ x, y, side: "Left" | "Right" }]  @returns { notes, effects }: indices or null */
   assign(palms) {
-    const out = { pitch: null, volume: null };
+    const ROLES = ["notes", "effects"];
+    const other = (role) => (role === "notes" ? "effects" : "notes");
+    const natural = (i) => (palms[i].side === "Right" ? "notes" : "effects");
+    let out = { notes: null, effects: null };
+
+    // hands we already know, nearest first
     const pairs = [];
-    for (const role of ["pitch", "volume"]) {
+    for (const role of ROLES) {
       const p = this.last[role];
       if (p) palms.forEach((q, i) => pairs.push([Math.hypot(q.x - p.x, q.y - p.y), role, i]));
     }
@@ -96,18 +103,26 @@ export class RoleAssigner {
     for (const [d, role, i] of pairs.sort((a, b) => a[0] - b[0])) {
       if (d < this.reach && out[role] === null && !taken.has(i)) { out[role] = i; taken.add(i); }
     }
-    const fresh = palms.map((_, i) => i).filter((i) => !taken.has(i)).sort((a, b) => palms[a].x - palms[b].x);
-    if (fresh.length >= 2 && out.pitch === null && out.volume === null) {
-      out.volume = fresh[0];       // two new hands: leftmost is volume
-      out.pitch = fresh.at(-1);
-    } else for (const i of fresh) {
-      const side = palms[i].x < this.divider ? "volume" : "pitch";
-      const role = out[side] === null ? side : side === "pitch" ? "volume" : "pitch";
+    // new hands, rightmost first so it gets the notes if both look like the same hand
+    const fresh = palms.map((_, i) => i).filter((i) => !taken.has(i)).sort((a, b) => palms[b].x - palms[a].x);
+    for (const i of fresh) {
+      const role = out[natural(i)] === null ? natural(i) : other(natural(i));
       if (out[role] === null) out[role] = i;
     }
-    for (const role of ["pitch", "volume"]) {
-      if (out[role] !== null) { this.last[role] = palms[out[role]]; this.missed[role] = 0; }
-      else if (++this.missed[role] > this.patience) this.last[role] = null;
+    // misjudged? swap, but not when both look like the same hand
+    for (const role of ROLES) {
+      const isWrong = out[role] !== null && natural(out[role]) !== role;
+      this.wrong[role] = isWrong ? this.wrong[role] + 1 : 0;
+    }
+    const role = ROLES.find((r) => this.wrong[r] >= this.patience);
+    if (role && (out[other(role)] === null || this.wrong[other(role)])) {
+      out = { notes: out.effects, effects: out.notes };
+      this.wrong = { notes: 0, effects: 0 };
+      this.last = { notes: null, effects: null };
+    }
+    for (const r of ROLES) {
+      if (out[r] !== null) { this.last[r] = palms[out[r]]; this.missed[r] = 0; }
+      else if (++this.missed[r] > this.patience) this.last[r] = null;
     }
     return out;
   }
@@ -143,15 +158,8 @@ export function snap(midi, scale, root) {
   return best;
 }
 
-// ---- harmony: which right-hand fingers add which notes ----
+// ---- naming notes ----
 
-// degree counts scale steps above the root: 1 = 2nd, 2 = 3rd, 4 = 5th, 7 = octave
-export const HARMONY = {
-  thumb: { label: "2nd", degree: 1 },
-  index: { label: "3rd", degree: 2 },
-  middle: { label: "5th", degree: 4 },
-  pinky: { label: "8ve", degree: 7 },
-};
 /** The seven-note scale behind a snap setting, or null if there isn't one. */
 function sevenNotes(scale) {
   if (scale === "minorPentatonic") return SCALES.aeolian;
@@ -190,39 +198,82 @@ export function speller(root, scale) {
   };
 }
 
-/**
- * The note a finger adds above `midi`. Free or chromatic play uses major
- * intervals; snapped to a scale, the added notes stay in that scale.
- */
-export function harmonyNote(midi, finger, scale, root) {
-  const { degree } = HARMONY[finger];
-  const inKey = sevenNotes(scale);
-  const steps = inKey ?? SCALES.ionian;
-  const at = (i) => steps[i % 7] + 12 * Math.floor(i / 7);
-  const from = inKey ? Math.max(0, steps.indexOf((((midi - root) % 12) + 12) % 12)) : 0;
-  return midi + at(from + degree) - at(from);
-}
+// ---- what the fingers do ----
 
-/** Turns finger extension into on/off, with a gap between so notes don't flutter. */
+/**
+ * Turns finger extension into raised or not. There is a gap between the two
+ * thresholds, and a change has to last a moment, so a flicker does nothing.
+ */
 export class FingerSwitches {
-  constructor(on = 0.6, off = 0.45) { Object.assign(this, { on, off, down: {} }); }
-  update(extension) {
-    for (const f of FINGERS) this.down[f] = extension[f] > (this.down[f] ? this.off : this.on);
-    return { ...this.down };
+  constructor(on = 0.6, off = 0.45, toRaise = 0.06, toLower = 0.12) {
+    Object.assign(this, { on, off, toRaise, toLower });
+    this.reset();
   }
-  reset() { this.down = {}; }
+  /** @param time in seconds  @returns { thumb: true, ... } */
+  update(extension, time) {
+    for (const f of FINGERS) {
+      const now = this.raised[f], want = extension[f] > (now ? this.off : this.on);
+      if (now === undefined) this.raised[f] = want;
+      else if (want === now) delete this.since[f];
+      else {
+        this.since[f] ??= time;
+        if (time - this.since[f] >= (want ? this.toRaise : this.toLower) - 1e-6) {
+          this.raised[f] = want;
+          delete this.since[f];
+        }
+      }
+    }
+    return { ...this.raised };
+  }
+  reset() { this.raised = {}; this.since = {}; }
 }
 
 /**
- * Effect strengths from the raised fingers. Fingers sharing an effect add up.
- * @param down { thumb: true, ... }  @param assigned { thumb: "reverb", ring: "", ... }
- * @param amount 0..1 for each finger  @returns { reverb: 0.6, ... }, only those that are on
+ * The notes hand. A closed hand plays one voice. Raising a finger leaves that
+ * voice where it is and starts another for the hand to move, and so on. Lowering
+ * a finger ends its voice; the hand always moves the newest one left.
  */
-export function effectLevels(down, assigned, amount) {
-  const levels = {};
-  for (const f of FINGERS) {
-    const name = assigned[f];
-    if (down?.[f] && name && amount > 0) levels[name] = clamp01((levels[name] ?? 0) + amount);
+export class NoteHand {
+  constructor() { this.reset(); }
+  reset() { this.order = ["hand"]; this.at = {}; this.ignored = null; }
+  /**
+   * @param raised { thumb: true, ... }  @param position anything, e.g. { midi, volume }
+   * @returns [{ id: "hand" | finger, ...position }], oldest first; the hand is moving the last one
+   */
+  update(raised, position) {
+    const up = FINGERS.filter((f) => raised[f]);
+    // Fingers already up when the hand appears don't count until lowered, or an
+    // open hand would start six voices at once.
+    this.ignored = this.ignored ? this.ignored.filter((f) => raised[f]) : up;
+    this.order = this.order.filter((id) => id === "hand" || raised[id]);
+    for (const f of up) {
+      if (!this.order.includes(f) && !this.ignored.includes(f)) { this.order.push(f); this.at[f] = position; }
+    }
+    this.at[this.order.at(-1)] = position;
+    return this.order.map((id) => ({ id, ...this.at[id] }));
   }
-  return levels;
+}
+
+/**
+ * The effects hand. Raising a finger takes hold of that finger's effect, which
+ * then follows the hand until the finger is lowered or another is raised.
+ * Effects stay where they were left.
+ */
+export class EffectHand {
+  constructor() { this.clear(); this.release(); }
+  clear() { this.levels = {}; }
+  release() { this.finger = null; this.before = null; }
+  /** @param assigned { thumb: "reverb", ring: "", ... }  @param level 0..1 */
+  update(raised, assigned, level) {
+    const fresh = FINGERS.filter((f) => raised[f] && !this.before?.[f]);
+    if (fresh.length === 1) this.finger = fresh[0]; // several at once is just the hand opening
+    if (!raised[this.finger]) this.finger = null;
+    this.before = raised;
+    const name = assigned[this.finger];
+    if (name) this.levels[name] = level;
+  }
+  /** Drop effects no finger can reach any more. */
+  keepOnly(names) {
+    for (const name in this.levels) if (!names.includes(name)) delete this.levels[name];
+  }
 }

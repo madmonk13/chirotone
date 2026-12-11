@@ -4,10 +4,10 @@ const series = (n, amp) => Array.from({ length: n }, (_, i) => amp(i + 1));
  * harmonics: strength of the fundamental, 2nd harmonic, ...    cutoff: brightness, Hz
  * gain: evens out loudness between sounds
  * Optional: detune (cents, a second oscillator for thickness), vibrato (cents),
- * breath (0..1 of air noise), formants ([Hz, dB] vocal-tract peaks).
+ * shift (cents, e.g. -1200 plays an octave down), breath (0..1 of air noise), formants ([Hz, dB] vocal-tract peaks).
  */
 export const VOICES = {
-  classic: { label: "Classic theremin", harmonics: [1, 0.45, 0.2, 0.1, 0.05], cutoff: 5000, gain: 1 },
+  classic: { label: "Theremin", harmonics: [1, 0.45, 0.2, 0.1, 0.05], cutoff: 5000, gain: 1 },
   pure: { label: "Pure", harmonics: [1], cutoff: 8000, gain: 0.88 },
   cello: { label: "Cello", harmonics: [1, 0.7, 0.55, 0.4, 0.3, 0.22, 0.16, 0.12, 0.08], cutoff: 2200, gain: 1.33 },
   strings: { label: "Strings", harmonics: series(24, (n) => 1 / n), cutoff: 3200, gain: 1.1, detune: 14, vibrato: 7 },
@@ -18,6 +18,17 @@ export const VOICES = {
   glass: { label: "Glass", harmonics: [1, 0, 0.12, 0.5, 0, 0, 0, 0, 0.2, 0, 0, 0.08], cutoff: 9000, gain: 0.95, detune: 5 },
   lead: { label: "Synth lead", harmonics: series(32, (n) => 1 / n), cutoff: 7000, gain: 1.1, detune: 20 },
   retro: { label: "Retro game", harmonics: series(31, (n) => (n % 2 ? 1 / n : 0)), cutoff: 9000, gain: 0.7 },
+  clarinet: { label: "Clarinet", harmonics: [1, 0.04, 0.6, 0.06, 0.35, 0.08, 0.2, 0.06, 0.1, 0.04, 0.06], cutoff: 3500, gain: 1, vibrato: 2, breath: 0.03 },
+  sax: { label: "Saxophone", harmonics: [1, 0.8, 0.65, 0.5, 0.35, 0.3, 0.22, 0.16, 0.12, 0.1, 0.07, 0.05], cutoff: 3500, gain: 0.9, vibrato: 14, breath: 0.06,
+    formants: [[620, 7], [1450, 6], [2500, 4]] },
+  trumpet: { label: "Trumpet", harmonics: [0.6, 0.8, 1, 0.9, 0.7, 0.55, 0.4, 0.3, 0.2, 0.14, 0.1, 0.07], cutoff: 6000, gain: 1, vibrato: 5,
+    formants: [[1200, 5], [2400, 4], [3500, 0]] },
+  harmonica: { label: "Harmonica", harmonics: [1, 0.5, 0.75, 0.35, 0.5, 0.25, 0.35, 0.18, 0.2, 0.12, 0.1], cutoff: 5500, gain: 1, vibrato: 9, breath: 0.04,
+    formants: [[1000, 4], [2800, 6], [4200, 3]] },
+  accordion: { label: "Accordion", harmonics: [1, 0.85, 0.6, 0.55, 0.4, 0.4, 0.25, 0.25, 0.15, 0.15, 0.1, 0.1], cutoff: 5000, gain: 1, detune: 26 },
+  saw: { label: "Musical saw", harmonics: [1, 0.06, 0.02], cutoff: 7000, gain: 1.1, vibrato: 32 },
+  pad: { label: "Dream pad", harmonics: [1, 0.5, 0.1, 0.3, 0.03, 0.06, 0, 0.1], cutoff: 2500, gain: 0.82, detune: 24, vibrato: 4, breath: 0.05 },
+  bass: { label: "Synth bass", harmonics: series(24, (n) => 1 / n), cutoff: 1100, gain: 1.15, detune: 10, shift: -1200 },
 };
 
 function noise(ctx, seconds) {
@@ -41,7 +52,7 @@ function roomEcho(ctx, seconds = 3, preDelay = 0.015) {
 }
 const SATURATE = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(3 * (i / 512 - 1)) / Math.tanh(3));
 
-const VOICE_COUNT = 5; // the root plus four finger notes
+export const VOICE_SLOTS = ["hand", "thumb", "index", "middle", "ring", "pinky"]; // one voice each
 
 export class Synth {
   /** Must be constructed inside a click handler, or the browser keeps it silent. */
@@ -80,7 +91,7 @@ export class Synth {
     this.vibrato = new GainNode(ctx, { gain: 0 });
     vibrato.connect(this.vibrato);
     vibrato.start();
-    this.voices = Array.from({ length: VOICE_COUNT }, (_, i) => {
+    this.voices = VOICE_SLOTS.map((_, i) => {
       const gain = new GainNode(ctx, { gain: i ? 0 : 1 });
       const osc = new OscillatorNode(ctx), osc2 = new OscillatorNode(ctx);
       const mix2 = new GainNode(ctx, { gain: 0 }); // the thickening oscillator
@@ -114,12 +125,12 @@ export class Synth {
     const ramp = (param, value) => param.setTargetAtTime(value, t, 0.02);
     const imag = new Float32Array([0, ...v.harmonics]);
     const wave = this.ctx.createPeriodicWave(new Float32Array(imag.length), imag);
-    const tuning = v.detune ?? 0;
+    const tuning = v.detune ?? 0, shift = v.shift ?? 0;
     for (const { osc, osc2, mix2 } of this.voices) {
       osc.setPeriodicWave(wave);
       osc2.setPeriodicWave(wave);
-      ramp(osc.detune, -tuning / 2);
-      ramp(osc2.detune, tuning / 2);
+      ramp(osc.detune, shift - tuning / 2);
+      ramp(osc2.detune, shift + tuning / 2);
       ramp(mix2.gain, tuning ? 0.5 : 0); // equal levels would beat down to silence
     }
     this.formants.forEach((f, i) => {
@@ -135,32 +146,46 @@ export class Synth {
     this.trim = v.harmonics.length > 1 ? 0.65 : 0; // a pure tone has no overtones to boost
   }
   /**
-   * notes: up to 5 of { hz, on }. Silent ones still glide along, so a finger
-   *   note fades in at its own pitch instead of swooping up to it.
+   * voices: [{ id, hz, volume }], id from VOICE_SLOTS; the hand is moving the last one
    * volume: 0..1 hand position; squared so it sounds even to the ear
    * effects: levels 0..1 by name
    */
-  play(notes, volume, { resonance = 0, reverb = 0, delay = 0, distortion = 0, bitcrusher = 0 } = {}) {
+  play(voices, { resonance = 0, reverb = 0, delay = 0, distortion = 0, bitcrusher = 0 } = {}) {
     const t = this.ctx.currentTime;
-    const each = 1 / Math.sqrt(notes.filter((n) => n.on).length || 1); // chords about as loud as one note
-    notes.forEach(({ hz, on }, i) => {
-      this.voices[i].osc.frequency.setTargetAtTime(hz, t, 0.015);
-      this.voices[i].osc2.frequency.setTargetAtTime(hz, t, 0.015);
-      this.voices[i].gain.gain.setTargetAtTime(on ? each : 0, t, 0.03);
+    const ramp = (param, value, seconds) => param.setTargetAtTime(value, t, seconds);
+    const lead = voices.at(-1);
+
+    // The loudest voice sets the level after the effects, so turning down doesn't
+    // thin out distortion. The voices' balance, and headroom for chords, go before.
+    const loud = voices.map((v) => v.volume ** 2);
+    const peak = Math.max(...loud);
+    const share = loud.map((l) => (peak ? l / peak : 1));
+    const headroom = 1 / Math.sqrt(share.reduce((sum, x) => sum + x * x, 0));
+    VOICE_SLOTS.forEach((id, i) => {
+      const k = voices.findIndex((v) => v.id === id);
+      const { osc, osc2, gain } = this.voices[i];
+      // idle voices shadow the moving one, so they start on pitch instead of swooping
+      const { hz } = k < 0 ? lead : voices[k];
+      ramp(osc.frequency, hz, 0.015);
+      ramp(osc2.frequency, hz, 0.015);
+      ramp(gain.gain, k < 0 ? 0 : share[k] * headroom, 0.03);
     });
-    // Resonance: a filter peak on the root's third harmonic, following the pitch.
-    const cutoff = resonance ? Math.min(this.cutoff, notes[0].hz * 3) : this.cutoff;
-    this.tone.frequency.setTargetAtTime(cutoff, t, 0.03);
-    this.tone.Q.setTargetAtTime(0.5 + 23.5 * resonance, t, 0.04); // dB
-    this.clean.gain.setTargetAtTime(distortion ? 0 : 1, t, 0.03);
-    this.dirty.gain.setTargetAtTime(distortion ? 0.85 - 0.15 * distortion : 0, t, 0.03);
-    this.drive.gain.setTargetAtTime(0.5 * 24 ** distortion, t, 0.03);
-    this.crusher?.parameters.get("amount").setTargetAtTime(bitcrusher, t, 0.02);
-    this.delaySend.gain.setTargetAtTime(0.8 * delay, t, 0.04);
-    this.reverbSend.gain.setTargetAtTime(1.8 * reverb, t, 0.04);
-    const trim = 1 - (distortion ? 0 : this.trim * resonance); // the peak is loud, unless distortion flattens it
-    this.airBand.frequency.setTargetAtTime(Math.min(6000, notes[0].hz * 2), t, 0.02);
-    this.level.gain.setTargetAtTime(volume * volume * trim, t, 0.025);
+
+    // Effects now sweep up from nothing, so each eases in over its first 15%.
+    const ease = (level) => Math.min(1, level / 0.15);
+    // Resonance: a filter peak on the moving voice's third harmonic.
+    const target = Math.min(this.cutoff, lead.hz * 3);
+    ramp(this.tone.frequency, this.cutoff * (target / this.cutoff) ** ease(resonance), 0.03);
+    ramp(this.tone.Q, 0.5 + 23.5 * resonance, 0.04); // dB
+    ramp(this.clean.gain, 1 - ease(distortion), 0.03);
+    ramp(this.dirty.gain, ease(distortion) * (0.85 - 0.15 * distortion), 0.03);
+    ramp(this.drive.gain, 0.5 * 24 ** distortion, 0.03);
+    if (this.crusher) ramp(this.crusher.parameters.get("amount"), bitcrusher, 0.02);
+    ramp(this.delaySend.gain, 0.8 * delay, 0.04);
+    ramp(this.reverbSend.gain, 1.8 * reverb, 0.04);
+    ramp(this.airBand.frequency, Math.min(6000, lead.hz * 2), 0.02);
+    const trim = 1 - this.trim * resonance * (1 - ease(distortion)); // the peak is loud, unless distortion flattens it
+    ramp(this.level.gain, peak * trim, 0.025);
   }
   silence() { this.level.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04); }
   close() {

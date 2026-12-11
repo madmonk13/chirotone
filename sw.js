@@ -43,7 +43,12 @@ async function savedFirst(e) {
 }
 async function newestFirst(e) {
   try {
-    return save(e, APP, await fetch(e.request, e.request.mode === "navigate" ? {} : { cache: "no-cache" }));
+    const response = await fetch(e.request, e.request.mode === "navigate" ? {} : { cache: "no-cache" });
+    if (!response.ok) return response;
+    // Otherwise the browser may reuse its own copy without asking us, and mix old files with new.
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "no-cache");
+    return save(e, APP, new Response(response.body, { status: response.status, headers }));
   } catch (err) {
     const hit = await caches.match(e.request, { ignoreSearch: true });
     if (hit) return hit;

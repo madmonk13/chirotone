@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 <rect width="512" height="512" fill="#14110f"/>
-<g fill="none" stroke-linecap="round" stroke-width="22">
-<path d="M340 130V360" stroke="#f0b04f"/>
-<path d="M292 196a72 72 0 0 0 0 98M248 160a124 124 0 0 0 0 170" stroke="#f0b04f" stroke-width="16" opacity=".75"/>
-<path d="M180 360h-40a34 34 0 0 1 0-68h26a34 34 0 0 1 30 34v34" stroke="#6fd0bd"/>
+<g stroke="#f0b04f" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<path d="M222 270L192 136M256 260L250 100M290 262L308 112M322 282L360 168M222 380L128 226"/>
+<path d="M222 260L322 276V346Q322 412 270 412Q232 412 214 374Z" fill="#f0b04f"/>
 </g>
-<rect x="122" y="356" width="268" height="44" rx="14" fill="#f3eadf"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M92 342C112 342 116 312 138 312S172 376 197 376 231 308 256 308 290 376 315 376 349 312 374 312 400 342 420 342" stroke="#14110f" stroke-width="38"/>
+<path d="M92 342C112 342 116 312 138 312S172 376 197 376 231 308 256 308 290 376 315 376 349 312 374 312 400 342 420 342" stroke="#6fd0bd" stroke-width="20"/>
+</g>
 </svg>

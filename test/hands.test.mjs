@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { effectLevels, fingerFeatures, FingerSwitches, harmonyNote, SCALES, speller, OneEuro, RoleAssigner, snap, noteName, midiToHz } from "../js/hands.js";
+import { EffectHand, fingerFeatures, FingerSwitches, HandRoles, NoteHand, SCALES, speller, OneEuro, snap, noteName, midiToHz } from "../js/hands.js";
 
 // Synthetic hand: each finger is a chain bending by `deg` at every joint.
 function hand(deg) {
@@ -34,44 +34,12 @@ test("filter removes jitter but follows movement", () => {
   let v; for (let i = 120; i < 150; i++) v = f.filter(.9, i / 60);
   assert.ok(Math.abs(v - .9) < .02);
 });
-test("hands keep their roles across the divider", () => {
-  const r = new RoleAssigner();
-  assert.deepEqual(r.assign([{ x: .7, y: .5 }, { x: .2, y: .5 }]), { pitch: 0, volume: 1 });
-  for (let x = .7; x > .34; x -= .05) assert.equal(r.assign([{ x: .2, y: .5 }, { x, y: .5 }]).pitch, 1);
-  assert.equal(r.assign([]).pitch, null);
-  assert.equal(r.assign([{ x: .35, y: .5 }]).pitch, 0); // a brief dropout doesn't change roles
-  for (let i = 0; i < 12; i++) assert.deepEqual(r.assign([]), { pitch: null, volume: null });
-  assert.equal(r.assign([{ x: .2, y: .5 }]).volume, 0);
-});
-test("two hands on the same side still get one role each", () => {
-  assert.deepEqual(new RoleAssigner().assign([{ x: .3, y: .5 }, { x: .1, y: .5 }]), { pitch: 0, volume: 1 });
-  const r = new RoleAssigner(); r.assign([{ x: .1, y: .5 }]);
-  assert.deepEqual(r.assign([{ x: .35, y: .9 }, { x: .1, y: .5 }]), { pitch: 0, volume: 1 });
-});
 test("notes", () => {
   assert.equal(noteName(60), "C4"); assert.equal(midiToHz(69), 440);
   assert.equal(snap(61.4, "ionian", 48), 62); assert.equal(snap(59.8, "ionian", 48), 60);
   assert.equal(snap(61.4, "off", 48), 61.4);
 });
 
-test("finger notes: major intervals when free, in key when snapped", () => {
-  const all = (m, s) => ["thumb", "index", "middle", "pinky"].map((f) => harmonyNote(m, f, s, 48) - m);
-  assert.deepEqual(all(60, "off"), [2, 4, 7, 12]);
-  all(60.3, "off").forEach((v, i) => assert.ok(Math.abs(v - [2, 4, 7, 12][i]) < 1e-9));
-  assert.deepEqual(all(61, "chromatic"), [2, 4, 7, 12]);
-  assert.deepEqual(all(60, "ionian"), [2, 4, 7, 12]);
-  assert.deepEqual(all(62, "ionian"), [2, 3, 7, 12]);      // D: E F A D
-  assert.deepEqual(all(60, "minorPentatonic"), [2, 3, 7, 12]); // C: D E♭ G C
-});
-test("switches: independent, steady near the threshold, off for a fist", () => {
-  const sw = new FingerSwitches(), x = { thumb: 0, index: 0, middle: 0, ring: 0, pinky: 0 };
-  const none = { thumb: false, index: false, middle: false, ring: false, pinky: false };
-  assert.deepEqual(sw.update(x), none);
-  assert.deepEqual(sw.update({ ...x, index: .7, pinky: .9 }), { ...none, index: true, pinky: true });
-  assert.equal(sw.update({ ...x, index: .5 }).index, true);
-  assert.equal(sw.update({ ...x, index: .4 }).index, false);
-  assert.equal(sw.update({ ...x, index: .5 }).index, false);
-});
 
 test("modes: rotations of the major scale, rooted on the chosen tonic", () => {
   const modes = ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian"];
@@ -84,14 +52,9 @@ test("modes: rotations of the major scale, rooted on the chosen tonic", () => {
     for (let m = root; m <= root + 24; m += .37) {
       const note = snap(m, mode, root);
       assert.ok(SCALES[mode].includes((note - root) % 12));
-      for (const f of ["thumb", "index", "middle", "pinky"]) {
-        assert.ok(SCALES[mode].includes((harmonyNote(note, f, mode, root) - root) % 12), `${mode} ${note} ${f}`);
-      }
     }
   }
   assert.equal(snap(50.2, "dorian", 50), 50);
-  assert.equal(harmonyNote(50, "index", "dorian", 50), 53);    // D dorian: minor 3rd
-  assert.equal(harmonyNote(50, "middle", "locrian", 50), 56);  // locrian: flat 5th
 });
 test("notes are spelled for the key", () => {
   const scale = (root, mode) => SCALES[mode].map((s) => speller(root, mode)(root + s).name).join(" ");
@@ -120,10 +83,66 @@ test("finger readings don't depend on hand size, tilt, side or video shape", () 
   }
 });
 
-test("each left finger drives its own effect, and shared effects add up", () => {
-  const to = { thumb: "reverb", index: "distortion", middle: "reverb", ring: "", pinky: "bitcrusher" };
-  assert.deepEqual(effectLevels(null, to, .6), {});
-  assert.deepEqual(effectLevels({ thumb: true, ring: true }, to, .6), { reverb: .6 });
-  assert.deepEqual(effectLevels({ thumb: true, index: true, middle: true }, to, .6), { reverb: 1, distortion: .6 });
-  assert.deepEqual(effectLevels({ thumb: true }, to, 0), {});
+
+const L = (x, y = .5) => ({ x, y, side: "Left" }), R = (x, y = .5) => ({ x, y, side: "Right" });
+test("right hand plays and left hand does effects, anywhere on screen", () => {
+  assert.deepEqual(new HandRoles().assign([L(.8), R(.1)]), { notes: 1, effects: 0 });
+  assert.deepEqual(new HandRoles().assign([R(.05)]), { notes: 0, effects: null });
+  assert.deepEqual(new HandRoles().assign([R(.3), R(.7)]), { notes: 1, effects: 0 }); // both look alike
+});
+test("hands keep their jobs when crossing, mislabelled or briefly lost", () => {
+  let r = new HandRoles();
+  for (let x = .1; x < .9; x += .05) assert.equal(r.assign([L(1 - x, .7), R(x, .3)]).notes, 1);
+  for (let i = 0; i < 5; i++) assert.equal(r.assign([L(.12, .7), L(.88, .3)]).notes, 1); // wrong label for a moment
+  assert.equal(r.assign([]).notes, null);
+  assert.equal(r.assign([L(.88, .3)]).notes, 0);
+  r = new HandRoles();
+  r.assign([L(.5)]);                                   // misjudged at first...
+  for (let i = 0; i < 10; i++) r.assign([R(.5)]);
+  assert.deepEqual(r.assign([R(.5)]), { notes: 0, effects: null }); // ...then corrected
+});
+test("fingers: a flicker does nothing, a real change counts", () => {
+  const sw = new FingerSwitches(), x = { thumb: 0, index: 0, middle: 0, ring: 0, pinky: 0 };
+  assert.equal(sw.update(x, 0).index, false);
+  assert.equal(sw.update({ ...x, index: .9 }, .03).index, false);
+  assert.equal(sw.update(x, .06).index, false);
+  sw.update({ ...x, index: .9 }, .1);
+  assert.equal(sw.update({ ...x, index: .9 }, .16).index, true);
+  assert.equal(sw.update({ ...x, index: .5 }, .5).index, true);  // between thresholds
+  sw.update(x, .6);
+  assert.equal(sw.update({ ...x, index: .9 }, .65).index, true); // lost for one frame
+  sw.update(x, .7);
+  assert.equal(sw.update(x, .82).index, false);
+});
+test("raising fingers holds the note and starts another", () => {
+  const h = new NoteHand(), go = (up, p) => h.update(Object.fromEntries(up.map((f) => [f, true])), { p }).map((v) => `${v.id}:${v.p}`).join(" ");
+  assert.equal(go([], "D3"), "hand:D3");
+  assert.equal(go(["index"], "D3"), "hand:D3 index:D3");
+  assert.equal(go(["index"], "F3"), "hand:D3 index:F3");
+  assert.equal(go(["index", "thumb"], "F3"), "hand:D3 index:F3 thumb:F3");
+  assert.equal(go(["index", "thumb"], "A3"), "hand:D3 index:F3 thumb:A3");
+  assert.equal(go(["thumb"], "B3"), "hand:D3 thumb:B3");  // lowering a held finger ends its note
+  assert.equal(go([], "C4"), "hand:C4");                  // closed: one voice, under the hand
+  assert.equal(go(["thumb", "index", "middle", "ring", "pinky"], "C4").split(" ").length, 6);
+});
+test("a hand that appears open is one voice until a finger is lowered and raised", () => {
+  const h = new NoteHand(), ids = (o) => h.update(o, {}).map((v) => v.id);
+  assert.deepEqual(ids({ index: true, middle: true }), ["hand"]);
+  assert.deepEqual(ids({ middle: true }), ["hand"]);
+  assert.deepEqual(ids({ index: true, middle: true }), ["hand", "index"]);
+});
+test("effects follow the hand only while held, then stay put", () => {
+  const h = new EffectHand(), to = { thumb: "reverb", index: "distortion", middle: "resonance", ring: "", pinky: "reverb" };
+  const go = (up, level) => { h.update(Object.fromEntries(up.map((f) => [f, true])), to, level); return { ...h.levels }; };
+  assert.deepEqual(go([], .9), {});
+  assert.deepEqual(go(["index"], .5), { distortion: .5 });
+  assert.deepEqual(go(["index", "middle"], .8), { distortion: .5, resonance: .8 });
+  assert.deepEqual(go(["index"], .1), { distortion: .5, resonance: .8 }); // lowering doesn't regrab
+  assert.deepEqual(go([], .1), { distortion: .5, resonance: .8 });
+  assert.deepEqual(go(["index"], 0), { distortion: 0, resonance: .8 });
+  h.release(); // hand left the picture
+  assert.deepEqual(go(["thumb", "index", "middle"], 1), { distortion: 0, resonance: .8 }); // came back open
+  assert.equal(go(["index"], 1).reverb, undefined);
+  h.keepOnly(["distortion"]);
+  assert.deepEqual(h.levels, { distortion: 0 });
 });

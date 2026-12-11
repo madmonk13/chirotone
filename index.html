@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chirotone</title>
 <meta name="description" content="Play music in the air with your hands and a webcam.">
 <meta name="theme-color" content="#14110f">
@@ -17,34 +17,45 @@
     <div id="stage">
       <video id="video" playsinline muted></video>
       <canvas id="overlay" aria-hidden="true"></canvas>
-      <div id="intro">
+    </div>
+    <div id="intro">
+      <div id="introText">
         <h1>Chirotone</h1>
-        <p><b class="p">Right hand</b> moves sideways for pitch: further right is higher.<br>
-           Keep it closed for one note. Raise fingers to add more: thumb 2nd, index 3rd, middle 5th, pinky octave.<br>
-           <b class="v">Left hand</b> moves up and down for volume: higher is louder.<br>Raise fingers for effects; choose each one below.</p>
+        <p><b class="notes">Right hand</b> plays: sideways for pitch, up for louder. Raise a finger to hold that note and start another.</p>
+        <p><b class="effects">Left hand</b> sets effects: raise a finger to pick one, then move up or down.</p>
         <button id="startCam" class="primary">Start camera</button>
-        <p id="message" role="status">Video stays on this computer. Turn your speakers down a little first.</p>
+        <p id="message" role="status">Video stays on this device. Turn the volume down a little first.</p>
       </div>
     </div>
   </div>
-  <section id="panel">
+  <section id="bar" aria-label="Now playing">
+    <div class="cells effects" id="effectsCells"><h2>Effects</h2></div>
     <div id="readout">
       <div id="note">–</div>
-      <div id="chord"></div>
       <div id="detail">silent</div>
     </div>
-    <div class="fingers" id="fVolume"><h2 class="v">Left hand <span id="effectLabel"></span></h2></div>
-    <div class="fingers" id="fPitch"><h2 class="p">Right hand</h2></div>
-    <form id="controls">
-      <label>Sound <select id="voice"></select></label>
+    <div class="cells notes" id="notesCells"><h2>Notes</h2></div>
+    <div id="actions">
+      <button id="openSettings" aria-expanded="false" aria-controls="settings">Settings</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+  </section>
+  <form id="settings" aria-label="Settings">
+    <div id="settingsHead"><h2>Settings</h2><button type="button" id="closeSettings">Done</button></div>
+    <fieldset id="soundSettings">
+      <legend>Sound</legend>
+      <label>Instrument <select id="voice"></select></label>
       <label>Lowest note (tonic) <select id="root"></select></label>
       <label>Range <select id="octaves"><option value="1">1 octave</option><option value="2" selected>2 octaves</option><option value="3">3 octaves</option><option value="4">4 octaves</option></select></label>
       <label>Snap to <select id="scale"><option value="off">Nothing (free)</option><option value="chromatic">Every note</option><optgroup label="Modes"><option value="ionian" selected>Ionian (major)</option><option value="dorian">Dorian</option><option value="phrygian">Phrygian</option><option value="lydian">Lydian</option><option value="mixolydian">Mixolydian</option><option value="aeolian">Aeolian (minor)</option><option value="locrian">Locrian</option></optgroup><option value="minorPentatonic">Minor pentatonic</option></select></label>
-      <label>Effect amount per finger <span id="amountRow"><input type="range" id="amount" min="0" max="100" step="5"> <output id="amountText" for="amount"></output></span></label>
-      <label class="check"><input type="checkbox" id="showCamera" checked> Show camera</label>
-      <button type="button" id="stop" disabled>Stop</button>
-    </form>
-  </section>
+    </fieldset>
+    <fieldset id="effectSettings">
+      <legend>Effects by left finger</legend>
+      <button type="button" id="clearEffects">Clear effects</button>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="swapHands"> Swap hands</label>
+    <label class="check"><input type="checkbox" id="showCamera" checked> Show camera</label>
+  </form>
 </main>
 <script type="module" src="js/app.js"></script>
 </body>
