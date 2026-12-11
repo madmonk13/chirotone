@@ -209,14 +209,15 @@ export const CONTROLS = ["thumb", "index", "middle", "ringPinky", "pinky"];
  * The pinky alone has to last longer, as it may be leading the ring finger up.
  */
 export class FingerSwitches {
-  constructor(on = 0.6, off = 0.45, toRaise = 0.06, toLower = 0.12, toRaisePinky = 0.15) {
-    Object.assign(this, { on, off, toRaise, toLower, toRaisePinky });
+  constructor(on = 0.6, off = 0.45, toRaise = 0.06, toLower = 0.12, toRaisePinky = 0.15, toRaiseThumb = 0.12) {
+    Object.assign(this, { on, off, toRaise, toLower, toRaisePinky, toRaiseThumb });
     this.reset();
   }
-  /** @param time in seconds  @returns { thumb: true, ... } */
-  update(extension, time) {
+  /** @param time in seconds  @param toRaiseOverride optional override for the raise dwell time  @returns { thumb: true, ... } */
+  update(extension, time, toRaiseOverride) {
     // the ring finger doesn't straighten as far, so it gets a little help
     const reach = { ...extension, ringPinky: Math.min(extension.ring + 0.1, extension.pinky) };
+    const toRaiseNow = toRaiseOverride ?? this.toRaise;
     for (const f of CONTROLS) {
       if (f === "pinky") { // not alone with the ring up, nor left over from having been
         if (this.raised.ringPinky) this.paired = true;
@@ -228,7 +229,7 @@ export class FingerSwitches {
       else if (want === now) delete this.since[f];
       else {
         this.since[f] ??= time;
-        if (time - this.since[f] >= (!want ? this.toLower : f === "pinky" ? this.toRaisePinky : this.toRaise) - 1e-6) {
+        if (time - this.since[f] >= (!want ? this.toLower : f === "pinky" ? this.toRaisePinky : f === "thumb" ? this.toRaiseThumb : toRaiseNow) - 1e-6) {
           this.raised[f] = want;
           delete this.since[f];
         }
@@ -236,7 +237,94 @@ export class FingerSwitches {
     }
     return { ...this.raised };
   }
+  /** Progress 0..1 of each finger currently in the process of being raised. */
+  getPending(time, toRaiseOverride) {
+    const toRaiseNow = toRaiseOverride ?? this.toRaise;
+    const out = {};
+    for (const f of CONTROLS) {
+      if (this.since[f] !== undefined && !this.raised[f]) {
+        const dur = f === "pinky" ? this.toRaisePinky : f === "thumb" ? this.toRaiseThumb : toRaiseNow;
+        out[f] = Math.min(1, (time - this.since[f]) / dur);
+      }
+    }
+    return out;
+  }
   reset() { this.raised = {}; this.since = {}; this.paired = false; }
+}
+
+/**
+ * Gesture-based slot selection:
+ *   - Double open hand (spread twice) → cleared: true (wipe notes + effects)
+ *   - Double index-to-thumb pinch     → enter "choice" mode
+ *   - In choice mode, hold a hand shape 200 ms to confirm a slot:
+ *       1. Thumbs up              → "thumb"
+ *       2. Thumb + index (L)      → "index"
+ *       3. Thumb + index + middle → "middle"
+ *       4. 4 fingers, no thumb    → "ringPinky"
+ *       5. Pinky only             → "pinky"
+ */
+export class GesturePicker {
+  constructor({ okDwell = 0.4, gestureDwell = 0.2, timeout = 3.0, pinchOn = 0.65 } = {}) {
+    Object.assign(this, { okDwell, gestureDwell, timeout, pinchOn });
+    this.reset();
+  }
+  reset() {
+    this.mode = "play";
+    this.okSince = null;
+    this.pending = null;
+    this.enteredAt = -Infinity;
+  }
+  /** @param cancelOk suppress the OK-dwell (e.g. other hand is open = clear gesture in progress)
+   *  @returns { mode, confirmed, gesture, progress, okProgress } */
+  update(pinch, extension, spread, time, cancelOk = false) {
+    // ---- OK pose dwell: enter choice mode ----
+    // OK = index pinch + middle, ring, pinky extended
+    const isOK = (pinch.index ?? 0) > this.pinchOn
+      && extension.middle > 0.5 && extension.ring > 0.4 && extension.pinky > 0.5;
+    let okProgress = 0;
+    if (this.mode === "play") {
+      if (isOK && !cancelOk) {
+        this.okSince ??= time;
+        okProgress = Math.min(1, (time - this.okSince) / this.okDwell);
+        if (okProgress >= 1) {
+          this.mode = "choice"; this.enteredAt = time; this.pending = null; this.okSince = null; okProgress = 0;
+        }
+      } else {
+        this.okSince = null;
+      }
+    }
+    // ---- choice mode: classify hand shape ----
+    let confirmed = null, gesture = null, progress = 0;
+    if (this.mode === "choice") {
+      if (time - this.enteredAt > this.timeout) {
+        this.mode = "play";
+        this.pending = null;
+      } else {
+        gesture = this.classify(extension);
+        if (gesture) {
+          if (gesture === this.pending?.id) {
+            progress = Math.min(1, (time - this.pending.since) / this.gestureDwell);
+            if (progress >= 1) { confirmed = gesture; this.mode = "play"; this.pending = null; gesture = null; progress = 0; }
+          } else {
+            this.pending = { id: gesture, since: time };
+          }
+        } else {
+          this.pending = null;
+        }
+      }
+    }
+    return { mode: this.mode, confirmed, gesture, progress, okProgress };
+  }
+  classify(ext) {
+    const t = ext.thumb > 0.5, i = ext.index > 0.5, m = ext.middle > 0.5;
+    const r = ext.ring > 0.4,  p = ext.pinky  > 0.5;
+    if ( t && !i && !m && !r && !p) return "thumb";     // 1: 👍 thumbs up
+    if ( t &&  i && !m && !r && !p) return "index";     // 2: thumb + index (L)
+    if ( t &&  i &&  m && !r && !p) return "middle";    // 3: thumb + index + middle
+    if (!t &&  i &&  m &&  r &&  p) return "ringPinky"; // 4: 4 fingers, no thumb
+    if (!t && !i && !m && !r &&  p) return "pinky";     // 5: pinky only
+    return null;
+  }
 }
 
 /**
@@ -248,6 +336,8 @@ class FingerPicker {
   reset() { this.finger = "thumb"; this.release(); }
   /** The hand has gone. Fingers already up when it returns don't count as raised. */
   release() { this.before = null; }
+  /** Force the active slot without waiting for a raise gesture. */
+  select(id) { this.finger = id; this.release(); }
   pick(raised) {
     if (this.before) {
       const fresh = CONTROLS.filter((f) => raised[f] && !this.before[f]);
@@ -268,10 +358,12 @@ export class NoteHand extends FingerPicker {
    * @param raised { thumb: true, ... }  @param position { volume, ... }
    * @returns [{ id: finger, ...position }]; the hand is moving the last one
    */
-  update(raised, position) {
+  update(raised, position, freeze = false) {
     const id = this.pick(raised);
-    this.voices = this.voices.filter((v) => v.id !== id && v.volume > 0.005);
-    this.voices.push({ id, ...position });
+    if (!freeze) {
+      this.voices = this.voices.filter((v) => v.id !== id && v.volume > 0.005);
+      this.voices.push({ id, ...position });
+    }
     return [...this.voices];
   }
 }
@@ -281,9 +373,9 @@ export class EffectHand extends FingerPicker {
   reset() { super.reset(); this.clear(); }
   clear() { this.levels = {}; this.marks = {}; } // marks: where each was left, { x, finger }
   /** @param assigned { thumb: "reverb", index: "", ... }  @param level 0..1  @param x 0..1 */
-  update(raised, assigned, level, x) {
+  update(raised, assigned, level, x, freeze = false) {
     const finger = this.pick(raised), name = assigned[finger];
-    if (name) { this.levels[name] = level; this.marks[name] = { x, finger }; }
+    if (!freeze && name) { this.levels[name] = level; this.marks[name] = { x, finger }; }
   }
   /** Drop effects no finger can reach any more. */
   keepOnly(names) {

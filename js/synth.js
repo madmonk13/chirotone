@@ -200,6 +200,7 @@ export class Synth {
     const peak = Math.max(...loud);
     const share = loud.map((l) => (peak ? l / peak : 1));
     const headroom = 1 / Math.sqrt(share.reduce((sum, x) => sum + x * x, 0));
+    const prevActive = this._prevActive ?? new Set();
     VOICE_SLOTS.forEach((id, i) => {
       const k = voices.findIndex((v) => v.id === id);
       const { osc, osc2, sub, subMix, gain } = this.voices[i];
@@ -209,8 +210,9 @@ export class Synth {
       ramp(osc2.frequency, hz, 0.015);
       ramp(sub.frequency, hz, 0.015);
       ramp(subMix.gain, 0.9 * octave, 0.04);
-      ramp(gain.gain, k < 0 ? 0 : share[k] * headroom, 0.03);
+      ramp(gain.gain, k < 0 ? 0 : share[k] * headroom, k >= 0 && !prevActive.has(id) ? 0.07 : 0.03);
     });
+    this._prevActive = new Set(voices.map((v) => v.id));
 
     // Effects now sweep up from nothing, so each eases in over its first 15%.
     const ease = (level) => Math.min(1, level / 0.15);
@@ -237,7 +239,7 @@ export class Synth {
     const trim = 1 - this.trim * resonance * (1 - ease(distortion)); // the peak is loud, unless distortion flattens it
     ramp(this.level.gain, peak * trim, 0.025);
   }
-  silence() { this.level.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04); }
+  silence() { this._prevActive = new Set(); this.level.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04); }
   close() {
     this.silence();
     this.fxOut.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);

@@ -1,4 +1,4 @@
-import { CONTROLS, EffectHand, FINGERS, FingerSwitches, HandRoles, NoteHand, OneEuro, SCALES, fingerFeatures, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
+import { CONTROLS, EffectHand, FINGERS, FingerSwitches, GesturePicker, HandRoles, NoteHand, OneEuro, SCALES, fingerFeatures, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
 import { Synth, VOICES, VOICE_SLOTS } from "./synth.js";
 import { Tracker, preload } from "./tracker.js";
 
@@ -36,6 +36,8 @@ const EFFECTS = {
 const video = $("video"), stage = $("stage"), ctx2d = $("overlay").getContext("2d");
 const tracker = new Tracker(video);
 const noteSwitches = new FingerSwitches(), effectSwitches = new FingerSwitches();
+const noteGesturePicker = new GesturePicker(), effectGesturePicker = new GesturePicker();
+const NORAISED = Object.fromEntries(CONTROLS.map((f) => [f, false]));
 const noteHand = new NoteHand(), effectHand = new EffectHand();
 let synth = null, roles, filters, seen, voices = [];
 
@@ -54,25 +56,45 @@ const settings = () => ({ root: +$("root").value, span: +$("octaves").value * 12
  */
 function update(hands, time) {
   const s = settings();
+  let toRaiseOverride, notesHeld = false, effectsHeld = false;
+  let notesChoice = false, notesGesture = null, notesProgress = 0, notesOkProgress = 0;
+  let effectsChoice = false, effectsGesture = null, effectsProgress = 0, effectsOkProgress = 0;
   if (hands.notes) {
     const { x, y, fingers } = hands.notes;
     seen.notes = time;
-    voices = noteHand.update(noteSwitches.update(fingers.extension, time), {
+    toRaiseOverride = voices.some((v) => v.volume > 0.05) ? 0.15 : undefined;
+    const raised = noteSwitches.update(fingers.extension, time, toRaiseOverride);
+    const ng = noteGesturePicker.update(fingers.pinch, fingers.extension, fingers.spread, time);
+    notesChoice = ng.mode === "choice";
+    notesGesture = ng.gesture; notesProgress = ng.progress; notesOkProgress = ng.okProgress;
+    notesHeld = !notesChoice && !!(raised.index && raised.middle && raised.ringPinky && fingers.spread > 0.5);
+    if (ng.confirmed) noteHand.select(ng.confirmed);
+    voices = noteHand.update(NORAISED, {
       midi: snap(s.root + unlerp(...PITCH_X, x) * s.span, s.scale, s.root),
       volume: unlerp(...LEVEL_Y, y),
-    });
+    }, notesHeld);
   } else if (time - seen.notes > FORGET_AFTER) {
-    noteHand.reset();
+    noteHand.release();
     noteSwitches.reset();
+    noteGesturePicker.reset();
   }
   if (hands.effects) {
     const { x, y, fingers } = hands.effects;
     seen.effects = time;
-    effectHand.update(effectSwitches.update(fingers.extension, time), assignedEffects(), unlerp(...LEVEL_Y, y), x);
+    const effectRaised = effectSwitches.update(fingers.extension, time);
+    const eg = effectGesturePicker.update(fingers.pinch, fingers.extension, fingers.spread, time);
+    effectsChoice = eg.mode === "choice";
+    effectsGesture = eg.gesture; effectsProgress = eg.progress; effectsOkProgress = eg.okProgress;
+    effectsHeld = !effectsChoice && !!(effectRaised.index && effectRaised.middle && effectRaised.ringPinky && fingers.spread > 0.5);
+    if (eg.confirmed) effectHand.select(eg.confirmed);
+    effectHand.update(NORAISED, assignedEffects(), unlerp(...LEVEL_Y, y), x, effectsHeld);
   } else if (time - seen.effects > FORGET_AFTER) {
-    effectHand.release(); // the effects themselves stay on
+    effectHand.release();
     effectSwitches.reset();
+    effectGesturePicker.reset();
   }
+
+  const notesPending = {}, effectsPending = {};
 
   const playing = time - seen.notes < LOST_GRACE ? voices : [];
   if (playing.length) synth.play(playing.map(({ id, midi, volume }) => ({ id, hz: midiToHz(midi), volume })), effectHand.levels);
@@ -81,6 +103,9 @@ function update(hands, time) {
   const detail = {
     time, voices: playing, effects: { ...effectHand.levels }, effectMarks: { ...effectHand.marks }, controlling: effectHand.finger,
     noteHand: hands.notes, effectHand: hands.effects,
+    notesPending, effectsPending, notesHeld, effectsHeld,
+    notesChoice, notesGesture, notesProgress, notesOkProgress,
+    effectsChoice, effectsGesture, effectsProgress, effectsOkProgress,
   };
   window.dispatchEvent(new CustomEvent("chirotone", { detail }));
   render(detail);
@@ -163,6 +188,11 @@ for (const [role, order] of [
 
 // ---- drawing ----
 
+let debugPinch = false;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "d" && !e.target.matches("input, select")) debugPinch = !debugPinch;
+});
+
 function render(d) {
   const c = ctx2d.canvas, dpr = devicePixelRatio || 1;
   const W = c.clientWidth, H = c.clientHeight, small = W < 600;
@@ -219,6 +249,7 @@ function render(d) {
     ctx2d.fillStyle = colour;
     ctx2d.fillText(text, x, y);
   };
+  const GESTURE_NAMES = { thumb: "thumbs up", index: "index (L)", middle: "three fingers", ringPinky: "four fingers", pinky: "pinky" };
   const moving = d.voices.at(-1);
   const effect = effectMenus[d.controlling]?.value;
 
@@ -238,13 +269,13 @@ function render(d) {
   }
   for (const v of d.voices.slice(0, -1)) ring(noteX(v.midi), levelY(v.volume), FINGER_COLOURS.notes[v.id], spell(v.midi).full);
   // hands
-  for (const [role, hand, active, says] of [
-    ["effects", d.effectHand, d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`],
-    ["notes", d.noteHand, moving?.id, moving && spell(moving.midi).full],
+  for (const [role, hand, active, says, held, choosing, pendGesture, pendProgress, okProgress] of [
+    ["effects", d.effectHand, d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`, d.effectsHeld, d.effectsChoice, d.effectsGesture, d.effectsProgress, d.effectsOkProgress],
+    ["notes",   d.noteHand,   moving?.id,    moving && spell(moving.midi).full,                                                   d.notesHeld,  d.notesChoice,  d.notesGesture,  d.notesProgress,  d.notesOkProgress],
   ]) {
     if (!hand) continue;
     const at = hand.landmarks.map((p) => [p.x * W, p.y * H]);
-    const colour = FINGER_COLOURS[role][active] ?? COLOURS[role];
+    const colour = held ? "rgba(243,234,223,0.4)" : choosing ? "#b3a496" : (FINGER_COLOURS[role][active] ?? COLOURS[role]);
     ctx2d.strokeStyle = ctx2d.fillStyle = colour;
     ctx2d.lineWidth = 3;
     ctx2d.lineCap = ctx2d.lineJoin = "round";
@@ -257,9 +288,79 @@ function render(d) {
     ctx2d.globalAlpha = 1;
     const tips = active === "ringPinky" ? ["ring", "pinky"] : [active];
     FINGERS.forEach((f, i) => { dot(...at[4 + i * 4], tips.includes(f) ? 10 : 4); ctx2d.fill(); });
+    const ctrlOf = { thumb: "thumb", index: "index", middle: "middle", ring: "ringPinky", pinky: "pinky" };
+    const pending = role === "notes" ? d.notesPending : d.effectsPending;
+    ctx2d.lineWidth = 2;
+    FINGERS.forEach((f, i) => {
+      const p = (pending ?? {})[ctrlOf[f]] ?? 0;
+      if (p <= 0) return;
+      ctx2d.strokeStyle = FINGER_COLOURS[role][ctrlOf[f]];
+      ctx2d.globalAlpha = 0.8 * p;
+      dot(...at[4 + i * 4], 4 + p * 10);
+      ctx2d.stroke();
+    });
     dot(hand.x * W, hand.y * H, 9);
     ctx2d.fill();
-    if (says) label(says, hand.x * W, Math.max(...at.map((p) => p[1])) + 26, colour, small ? 16 : 20);
+    const handLabel = held ? `${says}  ·  hold`
+      : choosing && pendGesture ? GESTURE_NAMES[pendGesture]
+      : choosing ? "choose…"
+      : says;
+    if (handLabel) label(handLabel, hand.x * W, Math.max(...at.map((p) => p[1])) + 26, colour, small ? 16 : 20);
+    if (okProgress > 0) {
+      ctx2d.globalAlpha = 0.9;
+      ctx2d.strokeStyle = COLOURS[role];
+      ctx2d.lineWidth = 4;
+      ctx2d.beginPath();
+      ctx2d.arc(hand.x * W, hand.y * H, 18, -Math.PI / 2, -Math.PI / 2 + okProgress * 2 * Math.PI);
+      ctx2d.stroke();
+    }
+    if (choosing && pendProgress > 0) {
+      ctx2d.globalAlpha = 0.9;
+      ctx2d.strokeStyle = FINGER_COLOURS[role][pendGesture] ?? colour;
+      ctx2d.lineWidth = 4;
+      ctx2d.beginPath();
+      ctx2d.arc(hand.x * W, hand.y * H, 18, -Math.PI / 2, -Math.PI / 2 + pendProgress * 2 * Math.PI);
+      ctx2d.stroke();
+    }
+    if (debugPinch && hand.fingers) {
+      const { extension, pinch } = hand.fingers;
+      const slots = [
+        { ctrl: "thumb",     val: extension.thumb,  thresh: 0.5,  lbl: "ext.t" },
+        { ctrl: "index",     val: extension.index,  thresh: 0.5,  lbl: "ext.i" },
+        { ctrl: "middle",    val: extension.middle, thresh: 0.5,  lbl: "ext.m" },
+        { ctrl: "ringPinky", val: extension.ring,   thresh: 0.4,  lbl: "ext.r" },
+        { ctrl: "pinky",     val: extension.pinky,  thresh: 0.5,  lbl: "ext.p" },
+        { ctrl: "index",     val: pinch.index ?? 0, thresh: 0.75, lbl: "pch.i" },
+      ];
+      const bW = 12, gap = 3, maxH = 48;
+      const totalW = slots.length * (bW + gap) - gap;
+      const sx = Math.min(W - totalW - 6, Math.max(4, hand.x * W - totalW / 2));
+      const by = Math.min(H - 76, Math.max(...at.map((p) => p[1])) + 44);
+      ctx2d.globalAlpha = 0.75;
+      ctx2d.fillStyle = "#14110f";
+      ctx2d.fillRect(sx - 2, by - 2, totalW + 4, maxH + 20);
+      slots.forEach(({ ctrl, val, thresh, lbl }, i) => {
+        val = val ?? 0;
+        const bx = sx + i * (bW + gap);
+        const h = Math.max(1, val * maxH);
+        ctx2d.globalAlpha = val > thresh ? 1 : 0.4;
+        ctx2d.fillStyle = FINGER_COLOURS[role][ctrl];
+        ctx2d.fillRect(bx, by + maxH - h, bW, h);
+        ctx2d.globalAlpha = 0.9;
+        ctx2d.strokeStyle = "#fff";
+        ctx2d.lineWidth = 1;
+        ctx2d.beginPath();
+        const ty = by + maxH * (1 - thresh);
+        ctx2d.moveTo(bx, ty); ctx2d.lineTo(bx + bW, ty); ctx2d.stroke();
+        font(8);
+        ctx2d.textAlign = "center";
+        ctx2d.fillStyle = "#f3eadf";
+        ctx2d.globalAlpha = 1;
+        ctx2d.fillText(val.toFixed(2), bx + bW / 2, by + maxH + 11);
+        ctx2d.globalAlpha = 0.55;
+        ctx2d.fillText(lbl, bx + bW / 2, by + maxH + 19);
+      });
+    }
   }
 
   if (tracker.stats) {
@@ -291,7 +392,7 @@ function render(d) {
     $("detail").textContent = `${midiToHz(moving.midi).toFixed(0)} Hz${cents ? `  ${cents > 0 ? "+" : ""}${cents}¢` : ""}  vol ${Math.round(moving.volume * 100)}%`;
   }
 }
-const idle = () => render({ voices: [], effects: {}, effectMarks: {}, controlling: null, noteHand: null, effectHand: null });
+const idle = () => render({ voices: [], effects: {}, effectMarks: {}, controlling: null, noteHand: null, effectHand: null, notesPending: {}, effectsPending: {}, notesHeld: false, effectsHeld: false, notesChoice: false, notesGesture: null, notesProgress: 0, notesOkProgress: 0, effectsChoice: false, effectsGesture: null, effectsProgress: 0, effectsOkProgress: 0 });
 
 for (const [name, { label }] of Object.entries(VOICES)) $("voice").add(new Option(label, name));
 // tonic menu: every note from C2 to B4
@@ -299,6 +400,10 @@ for (let m = 36; m < 72; m++) {
   const flat = { 1: "D♭", 3: "E♭", 6: "G♭", 8: "A♭", 10: "B♭" }[m % 12];
   const octave = Math.floor(m / 12) - 1;
   $("root").add(new Option(noteName(m) + (flat ? ` / ${flat}${octave}` : ""), m, m === 48, m === 48));
+}
+for (const id of ["voice", "root", "octaves", "scale"]) {
+  const v = localStorage.getItem(id);
+  if (v) $(id).value = v;
 }
 
 // ---- starting and stopping ----
@@ -319,8 +424,10 @@ function begin() {
   voices = [];
   noteSwitches.reset();
   noteHand.reset();
+  noteGesturePicker.reset();
   effectSwitches.reset();
   effectHand.reset();
+  effectGesturePicker.reset();
   $("startCam").disabled = true;
   $("stop").disabled = false;
 }
@@ -379,8 +486,8 @@ stage.addEventListener("click", () => showSettings(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") showSettings(false); });
 
 $("settings").onsubmit = (e) => e.preventDefault();
-$("voice").onchange = () => synth?.setVoice($("voice").value);
-for (const id of ["root", "octaves", "scale"]) $(id).onchange = () => { if (!synth) idle(); };
+$("voice").onchange = () => { localStorage.setItem("voice", $("voice").value); synth?.setVoice($("voice").value); };
+for (const id of ["root", "octaves", "scale"]) $(id).onchange = () => { localStorage.setItem(id, $(id).value); if (!synth) idle(); };
 new ResizeObserver(fitStage).observe($("stageWrap"));
 fitStage();
 
