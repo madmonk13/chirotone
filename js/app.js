@@ -140,6 +140,44 @@ function onResult(result, time) {
 // ---- meters and menus ----
 
 const CONTROL_NAMES = { thumb: "Thumb", index: "Index", middle: "Middle", ringPinky: "Ring + pinky", pinky: "Pinky" };
+
+// Which physical finger is raised to activate each slot: [thumb, index, middle, ring, pinky]
+const FINGER_RAISED = {
+  thumb:     [1, 0, 0, 0, 0],
+  index:     [0, 1, 0, 0, 0],
+  middle:    [0, 0, 1, 0, 0],
+  ringPinky: [0, 0, 0, 1, 1],
+  pinky:     [0, 0, 0, 0, 1],
+};
+
+/** Small hand diagram SVG: extended fingers are tall bars, curled ones are knuckle nubs. */
+function makeFingerSVG(id, colour, w = 28, h = 32) {
+  const raised = FINGER_RAISED[id];
+  if (!raised) return null;
+  const fW = 5, fGap = 2, fHi = Math.round(h * 0.44), fHo = 3;
+  const palmW = 4 * fW + 3 * fGap, palmH = Math.round(h * 0.31);
+  const thumbW = 5, thumbHi = Math.round(h * 0.34);
+  const ox = Math.round((w - (thumbW + 4 + palmW)) / 2);
+  const palmX = ox + thumbW + 4, palmY = h - palmH - 2;
+  const rr = (x, y, rw, rh, r) =>
+    `<rect x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${Math.round(r)}"/>`;
+  let s = rr(palmX, palmY, palmW, palmH, palmH / 3);
+  const tH = raised[0] ? thumbHi : fHo;
+  s += rr(ox, Math.round(palmY + palmH * 0.5 - tH), thumbW, tH, thumbW / 2);
+  for (let f = 0; f < 4; f++) {
+    const fH = raised[f + 1] ? fHi : fHo;
+    s += rr(palmX + f * (fW + fGap), palmY - fH, fW, fH, fW / 2);
+  }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("width", w); svg.setAttribute("height", h);
+  svg.setAttribute("fill", "none"); svg.setAttribute("stroke", colour);
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = s;
+  return svg;
+}
 const effectMenus = {};
 const saved = (key, fallback) => {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return fallback; }
@@ -164,7 +202,8 @@ for (const f of CONTROLS) {
   menu.value = chosen[f];
   if (menu.selectedIndex < 0) menu.value = "";
   menu.onchange = effectsChanged;
-  label.append(CONTROL_NAMES[f], menu);
+  menu.setAttribute("aria-label", CONTROL_NAMES[f]);
+  label.append(makeFingerSVG(f, FINGER_COLOURS.effects[f], 30, 34) ?? CONTROL_NAMES[f], menu);
   $("clearEffects").before(label);
 }
 $("clearEffects").onclick = () => effectHand.clear();
@@ -177,7 +216,8 @@ for (const [role, order] of [
   for (const id of order) {
     const el = document.createElement("div");
     el.className = "cell";
-    el.innerHTML = `<div class="bar"><i></i></div><b></b><span class="name">${CONTROL_NAMES[id].toLowerCase()}</span>`;
+    el.innerHTML = `<div class="bar"><i></i></div><b></b><span class="name"></span>`;
+    el.querySelector(".name").append(makeFingerSVG(id, FINGER_COLOURS[role][id]) ?? CONTROL_NAMES[id]);
     el.style.setProperty("--hand", FINGER_COLOURS[role][id]);
     $(`${role}Cells`).append(el);
     const bar = el.querySelector("i"), text = el.querySelector("b");
