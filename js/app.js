@@ -1,4 +1,4 @@
-import { FINGERS, FingerSwitches, HARMONY, OneEuro, RoleAssigner, SCALES, clamp01, effectLevels, fingerFeatures, harmonyNote, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
+import { FINGERS, FingerSwitches, HARMONY, OneEuro, RoleAssigner, SCALES, effectLevels, fingerFeatures, harmonyNote, midiToHz, noteName, palmCentre, snap, speller, unlerp } from "./hands.js";
 import { Synth, VOICES } from "./synth.js";
 import { Tracker, preload } from "./tracker.js";
 
@@ -16,7 +16,7 @@ const video = $("video"), stage = $("stage"), ctx2d = $("overlay").getContext("2
 const tracker = new Tracker(video);
 const switches = new FingerSwitches();       // right hand: harmony
 const effectSwitches = new FingerSwitches(); // left hand: effects
-let synth = null, mode = null, roles, filters, volume, effectFingers, pitchSeen;
+let synth = null, roles, filters, volume, effectFingers, pitchSeen;
 
 const settings = () => ({ root: +$("root").value, span: +$("octaves").value * 12, scale: $("scale").value });
 
@@ -38,7 +38,7 @@ let frame = null;
 function update(hands, time) {
   const s = settings();
   if (hands.volume) volume = unlerp(...VOLUME_Y, hands.volume.y);
-  if (hands.volume?.fingers) { // if the left hand leaves, volume and effects hold
+  if (hands.volume) { // if the left hand leaves, volume and effects hold
     effectFingers = effectSwitches.update(hands.volume.fingers.extension);
   }
   const effects = effectLevels(effectFingers, assignedEffects(), +$("amount").value / 100);
@@ -46,10 +46,9 @@ function update(hands, time) {
     pitchSeen = time;
     const raw = s.root + unlerp(...PITCH_X, hands.pitch.x) * s.span;
     const midi = snap(raw, s.scale, s.root);
-    const { extension } = hands.pitch.fingers ?? {}; // the mouse has no fingers
-    const on = extension ? switches.update(extension) : {};
+    const on = switches.update(hands.pitch.fingers.extension);
     const notes = Object.keys(HARMONY).map((finger) => (
-      { finger, midi: harmonyNote(midi, finger, s.scale, s.root), on: !!on[finger] }));
+      { finger, midi: harmonyNote(midi, finger, s.scale, s.root), on: on[finger] }));
     frame = { midi, hz: midiToHz(midi), notes };
   }
   const sounding = frame && time - pitchSeen < LOST_GRACE;
@@ -173,20 +172,18 @@ function render(d) {
     for (const f of FINGERS) bars[role][f].closest(".finger").classList.toggle("on", isOn(f));
     if (!hand) continue;
     ctx2d.strokeStyle = ctx2d.fillStyle = COLOURS[role];
-    if (hand.landmarks) {
-      ctx2d.lineWidth = 2;
-      ctx2d.globalAlpha = 0.7;
-      for (const b of BONES) {
-        ctx2d.beginPath();
-        for (const i of b) ctx2d.lineTo(hand.landmarks[i].x * W, hand.landmarks[i].y * H);
-        ctx2d.stroke();
-      }
-      FINGERS.forEach((f, i) => {
-        const on = isOn(f);
-        ctx2d.globalAlpha = on ? 1 : 0.7;
-        dot(hand.landmarks[4 + i * 4], on ? 10 : 4);
-      });
+    ctx2d.lineWidth = 2;
+    ctx2d.globalAlpha = 0.7;
+    for (const b of BONES) {
+      ctx2d.beginPath();
+      for (const i of b) ctx2d.lineTo(hand.landmarks[i].x * W, hand.landmarks[i].y * H);
+      ctx2d.stroke();
     }
+    FINGERS.forEach((f, i) => {
+      const on = isOn(f);
+      ctx2d.globalAlpha = on ? 1 : 0.7;
+      dot(hand.landmarks[4 + i * 4], on ? 10 : 4);
+    });
     ctx2d.globalAlpha = 1;
     dot(hand, 9);
   }
@@ -227,14 +224,13 @@ for (let m = 36; m < 72; m++) {
 
 const ERRORS = {
   NotAllowedError: "The browser blocked the camera. Allow it for this page (and for your browser in System Settings › Privacy & Security › Camera), then try again.",
-  NotFoundError: "No camera was found. Connect one and try again, or play with the mouse.",
+  NotFoundError: "No camera was found. Connect one and try again.",
   NotReadableError: "Another app may be using the camera. Close it and try again.",
   InsecureContextError: "The camera only works when this page is opened at http://localhost.",
 };
 function say(text, error = false) { $("message").textContent = text; $("message").classList.toggle("error", error); }
 
-function begin(newMode) {
-  mode = newMode;
+function begin() {
   synth = new Synth($("voice").value);
   roles = new RoleAssigner(LEFT_ZONE);
   filters = Object.fromEntries(["pitch", "volume"].map((r) => [r, { x: new OneEuro(), y: new OneEuro() }]));
@@ -244,23 +240,23 @@ function begin(newMode) {
   effectSwitches.reset();
   effectFingers = null;
   frame = null;
-  $("startCam").disabled = $("startMouse").disabled = true;
+  $("startCam").disabled = true;
   $("stop").disabled = false;
 }
 function stop() {
   tracker.stop();
   synth?.close();
-  synth = mode = frame = null;
+  synth = frame = null;
   volume = 0;
   effectFingers = null;
-  $("startCam").disabled = $("startMouse").disabled = false;
+  $("startCam").disabled = false;
   $("stop").disabled = true;
   $("intro").hidden = false;
   idle();
 }
 
 $("startCam").onclick = async () => {
-  begin("camera");
+  begin();
   const mine = synth;
   say("Starting the camera and loading hand tracking (about 8 MB the first time)…");
   try {
@@ -275,7 +271,6 @@ $("startCam").onclick = async () => {
     say(ERRORS[e.name] ?? `Couldn't start hand tracking: ${e.message || e}. Check your internet connection and try again.`, true);
   }
 };
-$("startMouse").onclick = () => { begin("mouse"); $("intro").hidden = true; idle(); };
 $("stop").onclick = () => { stop(); say("Stopped. Start again whenever you like."); };
 
 // fit the stage in the space above the panel, at the camera's own shape
@@ -288,17 +283,6 @@ function fitStage() {
   if (!synth) idle();
 }
 video.onloadedmetadata = fitStage;
-
-// mouse: sideways is pitch, up and down is volume
-stage.addEventListener("pointermove", (e) => {
-  if (mode !== "mouse") return;
-  const r = stage.getBoundingClientRect();
-  const x = clamp01((e.clientX - r.left) / r.width), y = clamp01((e.clientY - r.top) / r.height);
-  update({ pitch: { x, y }, volume: { x: 0.03, y } }, performance.now() / 1000);
-});
-stage.addEventListener("pointerleave", () => {
-  if (mode === "mouse") update({ pitch: null, volume: null }, Infinity);
-});
 
 // the browser pauses tracking in hidden tabs, so don't leave a note droning
 document.addEventListener("visibilitychange", () => { if (document.hidden) synth?.silence(); });
