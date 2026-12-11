@@ -192,6 +192,15 @@ for (const [role, order] of [
 
 // ---- drawing ----
 
+// Extended-finger patterns for each choice-mode gesture: [thumb, index, middle, ring, pinky]
+const GESTURE_UP = {
+  thumb:     [1, 0, 0, 0, 0],
+  index:     [1, 1, 0, 0, 0],
+  middle:    [1, 1, 1, 0, 0],
+  ringPinky: [0, 1, 1, 1, 1],
+  pinky:     [0, 0, 0, 0, 1],
+};
+
 let debugPinch = false;
 document.addEventListener("keydown", (e) => {
   if (e.key === "d" && !e.target.matches("input, select")) debugPinch = !debugPinch;
@@ -253,7 +262,48 @@ function render(d) {
     ctx2d.fillStyle = colour;
     ctx2d.fillText(text, x, y);
   };
-  const GESTURE_NAMES = { thumb: "thumbs up", index: "index (L)", middle: "three fingers", ringPinky: "four fingers", pinky: "pinky" };
+  // Draw a compact palm + finger diagram for a choice-mode gesture
+  const drawGestureHint = (gesture, cx, top, col) => {
+    const up = GESTURE_UP[gesture];
+    if (!up) return;
+    const sc = small ? 0.75 : 1;
+    const fW = 7 * sc, fHi = 22 * sc, fGap = 2.5 * sc;
+    const palmW = 4 * fW + 3 * fGap, palmH = 15 * sc;
+    const thumbW = 7 * sc, thumbHi = 16 * sc;
+    const totalW = thumbW + 5 * sc + palmW;
+    const palmX = cx - totalW / 2 + thumbW + 5 * sc;
+    const thumbX = palmX - 5 * sc - thumbW;
+    const palmY = top + fHi;
+    ctx2d.save();
+    ctx2d.globalAlpha = 0.7;
+    ctx2d.fillStyle = "#14110f";
+    ctx2d.beginPath();
+    ctx2d.roundRect(thumbX - 5, top - 4, totalW + 10, fHi + palmH + 10, 7);
+    ctx2d.fill();
+    ctx2d.globalAlpha = 1;
+    ctx2d.strokeStyle = col;
+    ctx2d.lineWidth = 2;
+    ctx2d.lineCap = "round";
+    ctx2d.lineJoin = "round";
+    // thumb (only when extended)
+    if (up[0]) {
+      ctx2d.beginPath();
+      ctx2d.roundRect(thumbX, palmY - thumbHi + palmH * 0.4, thumbW, thumbHi, thumbW / 2);
+      ctx2d.stroke();
+    }
+    // palm
+    ctx2d.beginPath();
+    ctx2d.roundRect(palmX, palmY, palmW, palmH, palmH / 3);
+    ctx2d.stroke();
+    // index, middle, ring, pinky — extended tall, curled as a small knuckle nub
+    for (let f = 0; f < 4; f++) {
+      const fH = up[f + 1] ? fHi : 4 * sc;
+      ctx2d.beginPath();
+      ctx2d.roundRect(palmX + f * (fW + fGap), palmY - fH, fW, fH, fW / 2);
+      ctx2d.stroke();
+    }
+    ctx2d.restore();
+  };
   const moving = d.voices.at(-1);
   const effect = effectMenus[d.controlling]?.value;
 
@@ -305,11 +355,13 @@ function render(d) {
     });
     dot(hand.x * W, hand.y * H, 9);
     ctx2d.fill();
-    const handLabel = held ? `${says}  ·  hold`
-      : choosing && pendGesture ? GESTURE_NAMES[pendGesture]
-      : choosing ? "choose…"
-      : says;
-    if (handLabel) label(handLabel, hand.x * W, Math.max(...at.map((p) => p[1])) + 26, colour, small ? 16 : 20);
+    const labelY = Math.max(...at.map((p) => p[1])) + 26;
+    if (choosing && pendGesture) {
+      drawGestureHint(pendGesture, hand.x * W, labelY, colour);
+    } else {
+      const handLabel = held ? `${says}  ·  hold` : choosing ? "choose…" : says;
+      if (handLabel) label(handLabel, hand.x * W, labelY, colour, small ? 16 : 20);
+    }
     if (okProgress > 0) {
       ctx2d.globalAlpha = 0.9;
       ctx2d.strokeStyle = COLOURS[role];
