@@ -16,11 +16,11 @@ const STEPS = [
     done: (d) => d.notesHeld,
   },
   {
-    text: "Make an OK sign 👌 and hold it to enter voice-select mode",
+    text: "Flip your palm to face away from the camera to enter voice-select mode",
     done: (d) => d.notesChoice,
   },
   {
-    text: "Now hold one of the five hand shapes to choose a voice slot",
+    text: "Hold a hand shape to pick a slot: thumb=1  thumb+index=2  +middle=3  all-but-thumb=4  pinky=5",
     done: (d, s) => { if (d.notesChoice) s.c = true; return s.c && !d.notesChoice; },
   },
   {

@@ -6,6 +6,8 @@ A theremin you play with your hands in front of a webcam. It runs in the browser
 
 The name joins the Greek *cheir* (hand) and *tonos* (tone).
 
+**[Try it live →](https://madmonk13.github.io/chirotone/)**
+
 ## Run it
 
 You need a webcam, a recent browser and an internet connection for the first start, which downloads about 8 MB of hand tracking. There is nothing to install or build.
@@ -30,11 +32,13 @@ There are five ways to raise a finger: thumb, index, middle, ring and pinky toge
 - Move **up** for louder, **down** for quieter.
 - **Raise a finger** to leave the current note sounding and switch to that finger's voice, for up to five at once. If it is already sounding, your hand picks it up again.
 - To **end a note**, switch to it, move right down to 0%, then switch to another finger. To end them all, take your hand out of view for a second.
+- To **reassign a voice slot**, flip your palm away from the camera. After a moment you enter voice-select mode. Hold one of five hand shapes to choose the slot: thumb alone = 1, thumb + index = 2, thumb + index + middle = 3, all fingers except thumb = 4, pinky alone = 5. Flip your palm back to cancel.
 
 ### Left hand: effects
 
 - Move **up or down** to set the level of the current effect.
 - **Raise a finger** to switch to its effect. The last one stays where you left it, even if your hand leaves the picture.
+- **Flip your palm away** to enter effect-select mode and reassign which effect each finger controls (same gestures as the right hand).
 - A finger set to **None** is a safe place to park: switch to it and your hand changes nothing.
 
 If a hand comes into view with fingers already up, they don't count until you lower and raise them.
