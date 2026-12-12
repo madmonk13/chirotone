@@ -32,7 +32,7 @@ export function palmCentre(lm) {
  * 3D joint angles, leans on the tracker's guess at depth and is much noisier.
  * @param lm image landmarks   @param world 3D landmarks   @param aspect video width / height
  */
-export function fingerFeatures(lm, world, aspect) {
+export function fingerFeatures(lm, world, aspect, side = "Right") {
   const p = lm.map(({ x, y }) => ({ x: x * aspect, y, z: 0 }));
   const dist = (a, b) => len(sub(p[a], p[b]));
   const palm = dist(9, 0) || 1;
@@ -54,7 +54,18 @@ export function fingerFeatures(lm, world, aspect) {
     pinch[f] = 1 - unlerp(0.3, 1.1, dist(JOINTS[f][1], 4) / palm);
   }
   const spread = unlerp(8, 45, angle(sub(world[6], world[5]), sub(world[18], world[17])));
-  return { extension, pinch, spread };
+
+  // Palm orientation: 2D cross product of wrist→index_MCP and wrist→pinky_MCP,
+  // normalised by vector lengths → range [-1, 1], like sin of the angle between them.
+  // After mirroring: Right hand facing camera → cross < 0; Left hand → cross > 0.
+  // Normalise sign so positive = palm toward camera, negative = palm away, for both hands.
+  const v1x = lm[5].x - lm[0].x, v1y = lm[5].y - lm[0].y;
+  const v2x = lm[17].x - lm[0].x, v2y = lm[17].y - lm[0].y;
+  const rawCross = v1x * v2y - v1y * v2x;
+  const palmFacing = (side === "Right" ? rawCross : -rawCross)
+    / (Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1);
+
+  return { extension, pinch, spread, palmFacing };
 }
 
 /** One Euro filter: steady when still, responsive when moving. */
@@ -255,74 +266,71 @@ export class FingerSwitches {
 
 /**
  * Gesture-based slot selection:
- *   - Double open hand (spread twice) → cleared: true (wipe notes + effects)
- *   - Double index-to-thumb pinch     → enter "choice" mode
+ *   - Palm facing away from camera  → enter "choice" mode (after 150 ms hold)
+ *   - Palm facing toward camera     → exit choice mode immediately
  *   - In choice mode, hold a hand shape 200 ms to confirm a slot:
- *       1. Thumbs up              → "thumb"
- *       2. Thumb + index (L)      → "index"
- *       3. Thumb + index + middle → "middle"
- *       4. 4 fingers, no thumb    → "ringPinky"
- *       5. Pinky only             → "pinky"
+ *       1. Index only               → "thumb"
+ *       2. Index + middle           → "index"
+ *       3. Index + middle + ring    → "middle"
+ *       4. All four fingers         → "ringPinky"
+ *       5. Pinky only               → "pinky"
  */
 export class GesturePicker {
-  constructor({ okDwell = 0.4, gestureDwell = 0.2, timeout = 3.0, pinchOn = 0.65 } = {}) {
-    Object.assign(this, { okDwell, gestureDwell, timeout, pinchOn });
+  constructor({ entryDwell = 0.15, gestureDwell = 0.2, timeout = 3.0, faceThreshold = 0.3 } = {}) {
+    Object.assign(this, { entryDwell, gestureDwell, timeout, faceThreshold });
     this.reset();
   }
   reset() {
     this.mode = "play";
-    this.okSince = null;
+    this.awaySince = null;
     this.pending = null;
     this.enteredAt = -Infinity;
   }
-  /** @param cancelOk suppress the OK-dwell (e.g. other hand is open = clear gesture in progress)
-   *  @returns { mode, confirmed, gesture, progress, okProgress } */
-  update(pinch, extension, spread, time, cancelOk = false) {
-    // ---- OK pose dwell: enter choice mode ----
-    // OK = index pinch + middle, ring, pinky extended
-    const isOK = (pinch.index ?? 0) > this.pinchOn
-      && extension.middle > 0.5 && extension.ring > 0.4 && extension.pinky > 0.5;
-    let okProgress = 0;
+  /** palmFacing: positive = palm toward camera, negative = away (sign-corrected by caller)
+   *  @returns { mode, confirmed, gesture, progress } */
+  update(palmFacing, extension, time) {
+    const palmToward = palmFacing > this.faceThreshold;
+    const palmAway   = palmFacing < -this.faceThreshold;
     if (this.mode === "play") {
-      if (isOK && !cancelOk) {
-        this.okSince ??= time;
-        okProgress = Math.min(1, (time - this.okSince) / this.okDwell);
-        if (okProgress >= 1) {
-          this.mode = "choice"; this.enteredAt = time; this.pending = null; this.okSince = null; okProgress = 0;
+      if (palmAway) {
+        this.awaySince ??= time;
+        if (time - this.awaySince >= this.entryDwell) {
+          this.mode = "choice"; this.enteredAt = time; this.pending = null; this.awaySince = null;
         }
       } else {
-        this.okSince = null;
+        this.awaySince = null;
+      }
+    } else { // choice mode
+      if (palmToward) {
+        this.mode = "play"; this.pending = null;
+      } else if (time - this.enteredAt > this.timeout) {
+        this.mode = "play"; this.pending = null;
       }
     }
     // ---- choice mode: classify hand shape ----
     let confirmed = null, gesture = null, progress = 0;
     if (this.mode === "choice") {
-      if (time - this.enteredAt > this.timeout) {
-        this.mode = "play";
-        this.pending = null;
-      } else {
-        gesture = this.classify(extension);
-        if (gesture) {
-          if (gesture === this.pending?.id) {
-            progress = Math.min(1, (time - this.pending.since) / this.gestureDwell);
-            if (progress >= 1) { confirmed = gesture; this.mode = "play"; this.pending = null; gesture = null; progress = 0; }
-          } else {
-            this.pending = { id: gesture, since: time };
-          }
+      gesture = this.classify(extension);
+      if (gesture) {
+        if (gesture === this.pending?.id) {
+          progress = Math.min(1, (time - this.pending.since) / this.gestureDwell);
+          if (progress >= 1) { confirmed = gesture; this.mode = "play"; this.pending = null; gesture = null; progress = 0; }
         } else {
-          this.pending = null;
+          this.pending = { id: gesture, since: time };
         }
+      } else {
+        this.pending = null;
       }
     }
-    return { mode: this.mode, confirmed, gesture, progress, okProgress };
+    return { mode: this.mode, confirmed, gesture, progress };
   }
   classify(ext) {
     const t = ext.thumb > 0.5, i = ext.index > 0.5, m = ext.middle > 0.5;
-    const r = ext.ring > 0.4,  p = ext.pinky  > 0.5;
-    if ( t && !i && !m && !r && !p) return "thumb";     // 1: 👍 thumbs up
-    if ( t &&  i && !m && !r && !p) return "index";     // 2: thumb + index (L)
+    const r = ext.ring  > 0.4, p = ext.pinky  > 0.5;
+    if ( t && !i && !m && !r && !p) return "thumb";     // 1: thumb only
+    if ( t &&  i && !m && !r && !p) return "index";     // 2: thumb + index
     if ( t &&  i &&  m && !r && !p) return "middle";    // 3: thumb + index + middle
-    if (!t &&  i &&  m &&  r &&  p) return "ringPinky"; // 4: 4 fingers, no thumb
+    if (!t &&  i &&  m &&  r &&  p) return "ringPinky"; // 4: all but thumb
     if (!t && !i && !m && !r &&  p) return "pinky";     // 5: pinky only
     return null;
   }

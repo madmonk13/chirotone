@@ -43,7 +43,7 @@ const noteSwitches = new FingerSwitches(), effectSwitches = new FingerSwitches()
 const noteGesturePicker = new GesturePicker(), effectGesturePicker = new GesturePicker();
 const NORAISED = Object.fromEntries(CONTROLS.map((f) => [f, false]));
 const noteHand = new NoteHand(), effectHand = new EffectHand();
-let synth = null, roles, filters, seen, voices = [];
+let synth = null, roles, filters, seen, voices = [], effectsStableAt = null;
 
 const settings = () => ({ root: +$("root").value, span: +$("octaves").value * 12, scale: $("scale").value });
 
@@ -61,16 +61,16 @@ const settings = () => ({ root: +$("root").value, span: +$("octaves").value * 12
 function update(hands, time) {
   const s = settings();
   let toRaiseOverride, notesHeld = false, effectsHeld = false;
-  let notesChoice = false, notesGesture = null, notesProgress = 0, notesOkProgress = 0;
-  let effectsChoice = false, effectsGesture = null, effectsProgress = 0, effectsOkProgress = 0;
+  let notesChoice = false, notesGesture = null, notesProgress = 0;
+  let effectsChoice = false, effectsGesture = null, effectsProgress = 0;
   if (hands.notes) {
     const { x, y, fingers } = hands.notes;
     seen.notes = time;
     toRaiseOverride = voices.some((v) => v.volume > 0.05) ? 0.15 : undefined;
     const raised = noteSwitches.update(fingers.extension, time, toRaiseOverride);
-    const ng = noteGesturePicker.update(fingers.pinch, fingers.extension, fingers.spread, time);
+    const ng = noteGesturePicker.update(fingers.palmFacing, fingers.extension, time);
     notesChoice = ng.mode === "choice";
-    notesGesture = ng.gesture; notesProgress = ng.progress; notesOkProgress = ng.okProgress;
+    notesGesture = ng.gesture; notesProgress = ng.progress;
     notesHeld = !notesChoice && !!(raised.index && raised.middle && raised.ringPinky && fingers.spread > 0.5);
     if (ng.confirmed) noteHand.select(ng.confirmed);
     voices = noteHand.update(NORAISED, {
@@ -84,18 +84,25 @@ function update(hands, time) {
   }
   if (hands.effects) {
     const { x, y, fingers } = hands.effects;
+    // Grace period: ignore effect updates for the first 150 ms after the effects hand
+    // appears, to prevent a briefly misidentified notes hand from changing levels.
+    if (effectsStableAt === null) effectsStableAt = time;
+    const effectsStable = time - effectsStableAt > 0.15;
     seen.effects = time;
     const effectRaised = effectSwitches.update(fingers.extension, time);
-    const eg = effectGesturePicker.update(fingers.pinch, fingers.extension, fingers.spread, time);
+    const eg = effectGesturePicker.update(fingers.palmFacing, fingers.extension, time);
     effectsChoice = eg.mode === "choice";
-    effectsGesture = eg.gesture; effectsProgress = eg.progress; effectsOkProgress = eg.okProgress;
+    effectsGesture = eg.gesture; effectsProgress = eg.progress;
     effectsHeld = !effectsChoice && !!(effectRaised.index && effectRaised.middle && effectRaised.ringPinky && fingers.spread > 0.5);
     if (eg.confirmed) effectHand.select(eg.confirmed);
-    effectHand.update(NORAISED, assignedEffects(), unlerp(...LEVEL_Y, y), x, effectsHeld);
-  } else if (time - seen.effects > FORGET_AFTER) {
-    effectHand.release();
-    effectSwitches.reset();
-    effectGesturePicker.reset();
+    effectHand.update(NORAISED, assignedEffects(), unlerp(...LEVEL_Y, y), x, effectsHeld || !effectsStable);
+  } else {
+    effectsStableAt = null;
+    if (time - seen.effects > FORGET_AFTER) {
+      effectHand.release();
+      effectSwitches.reset();
+      effectGesturePicker.reset();
+    }
   }
 
   const notesPending = {}, effectsPending = {};
@@ -108,8 +115,8 @@ function update(hands, time) {
     time, voices: playing, effects: { ...effectHand.levels }, effectMarks: { ...effectHand.marks }, controlling: effectHand.finger,
     noteHand: hands.notes, effectHand: hands.effects,
     notesPending, effectsPending, notesHeld, effectsHeld,
-    notesChoice, notesGesture, notesProgress, notesOkProgress,
-    effectsChoice, effectsGesture, effectsProgress, effectsOkProgress,
+    notesChoice, notesGesture, notesProgress,
+    effectsChoice, effectsGesture, effectsProgress,
   };
   window.dispatchEvent(new CustomEvent("chirotone", { detail }));
   render(detail);
@@ -124,7 +131,7 @@ function onResult(result, time) {
     return {
       landmarks, ...palmCentre(landmarks),
       side: swap ? (side === "Left" ? "Right" : "Left") : side,
-      fingers: fingerFeatures(landmarks, result.worldLandmarks[i], video.videoWidth / video.videoHeight),
+      fingers: fingerFeatures(landmarks, result.worldLandmarks[i], video.videoWidth / video.videoHeight, side),
     };
   });
   const a = roles.assign(hands.map(({ x, y, side }) => ({ x, y, side })));
@@ -140,47 +147,7 @@ function onResult(result, time) {
 // ---- meters and menus ----
 
 const CONTROL_NAMES = { thumb: "Thumb", index: "Index", middle: "Middle", ringPinky: "Ring + pinky", pinky: "Pinky" };
-
-// Which physical finger is raised to activate each slot: [thumb, index, middle, ring, pinky]
-const FINGER_RAISED = {
-  thumb:     [1, 0, 0, 0, 0],
-  index:     [0, 1, 0, 0, 0],
-  middle:    [0, 0, 1, 0, 0],
-  ringPinky: [0, 0, 0, 1, 1],
-  pinky:     [0, 0, 0, 0, 1],
-};
-
-/** Hand diagram SVG — scales to any w×h from a 36×46 base.
- *  Extended fingers are tall bars; curled ones are short knuckle nubs at the palm edge. */
-function makeFingerSVG(id, colour, w = 36, h = 46) {
-  const raised = FINGER_RAISED[id];
-  if (!raised) return null;
-  const sc = Math.min(w / 36, h / 46);
-  const fW = 5*sc, fGap = 2*sc, fHi = 28*sc, fHo = 3*sc;
-  const palmW = 4*fW + 3*fGap, palmH = 10*sc;
-  const thumbW = 6*sc, thumbGap = 3*sc, thumbHi = 17*sc;
-  const ox = (w - thumbW - thumbGap - palmW) / 2;
-  const palmX = ox + thumbW + thumbGap, palmY = h - palmH - 2*sc;
-  const r1 = (v) => v.toFixed(1);
-  const rr = (x, y, rw, rh, r) =>
-    `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(rw)}" height="${r1(rh)}" rx="${r1(r)}"/>`;
-  let s = rr(palmX, palmY, palmW, palmH, 3*sc);
-  const tH = raised[0] ? thumbHi : fHo;
-  s += rr(ox, palmY + palmH * 0.5 - tH, thumbW, tH, 3*sc);
-  for (let f = 0; f < 4; f++) {
-    const fH = raised[f + 1] ? fHi : fHo;
-    s += rr(palmX + f * (fW + fGap), palmY - fH, fW, fH, 2.5*sc);
-  }
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  svg.setAttribute("width", w); svg.setAttribute("height", h);
-  svg.setAttribute("fill", "none"); svg.setAttribute("stroke", colour);
-  svg.setAttribute("stroke-width", r1(2*sc));
-  svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = s;
-  return svg;
-}
+const SLOT_NUMBERS  = { thumb: "1", index: "2", middle: "3", ringPinky: "4", pinky: "5" };
 const effectMenus = {};
 const saved = (key, fallback) => {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key)) }; } catch { return fallback; }
@@ -206,7 +173,7 @@ for (const f of CONTROLS) {
   if (menu.selectedIndex < 0) menu.value = "";
   menu.onchange = effectsChanged;
   menu.setAttribute("aria-label", CONTROL_NAMES[f]);
-  label.append(makeFingerSVG(f, FINGER_COLOURS.effects[f], 44, 56) ?? CONTROL_NAMES[f], menu);
+  label.append(SLOT_NUMBERS[f], menu);
   $("clearEffects").before(label);
 }
 $("clearEffects").onclick = () => effectHand.clear();
@@ -220,7 +187,7 @@ for (const [role, order] of [
     const el = document.createElement("div");
     el.className = "cell";
     el.innerHTML = `<div class="bar"><i></i></div><b></b><span class="name"></span>`;
-    el.querySelector(".name").append(makeFingerSVG(id, FINGER_COLOURS[role][id]) ?? CONTROL_NAMES[id]);
+    el.querySelector(".name").textContent = SLOT_NUMBERS[id];
     el.style.setProperty("--hand", FINGER_COLOURS[role][id]);
     $(`${role}Cells`).append(el);
     const bar = el.querySelector("i"), text = el.querySelector("b");
@@ -237,11 +204,11 @@ for (const [role, order] of [
 
 // Extended-finger patterns for each choice-mode gesture: [thumb, index, middle, ring, pinky]
 const GESTURE_UP = {
-  thumb:     [1, 0, 0, 0, 0],
-  index:     [1, 1, 0, 0, 0],
-  middle:    [1, 1, 1, 0, 0],
-  ringPinky: [0, 1, 1, 1, 1],
-  pinky:     [0, 0, 0, 0, 1],
+  thumb:     [1, 0, 0, 0, 0],  // 1: thumb only
+  index:     [1, 1, 0, 0, 0],  // 2: thumb + index
+  middle:    [1, 1, 1, 0, 0],  // 3: thumb + index + middle
+  ringPinky: [0, 1, 1, 1, 1],  // 4: all but thumb
+  pinky:     [0, 0, 0, 0, 1],  // 5: pinky only
 };
 
 let debugPinch = false;
@@ -366,9 +333,9 @@ function render(d) {
   }
   for (const v of d.voices.slice(0, -1)) ring(noteX(v.midi), levelY(v.volume), FINGER_COLOURS.notes[v.id], spell(v.midi).full);
   // hands
-  for (const [role, hand, active, says, held, choosing, pendGesture, pendProgress, okProgress] of [
-    ["effects", d.effectHand, d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`, d.effectsHeld, d.effectsChoice, d.effectsGesture, d.effectsProgress, d.effectsOkProgress],
-    ["notes",   d.noteHand,   moving?.id,    moving && spell(moving.midi).full,                                                   d.notesHeld,  d.notesChoice,  d.notesGesture,  d.notesProgress,  d.notesOkProgress],
+  for (const [role, hand, active, says, held, choosing, pendGesture, pendProgress] of [
+    ["effects", d.effectHand, d.controlling, effect && `${EFFECTS[effect].label} ${Math.round((d.effects[effect] ?? 0) * 100)}%`, d.effectsHeld, d.effectsChoice, d.effectsGesture, d.effectsProgress],
+    ["notes",   d.noteHand,   moving?.id,    moving && spell(moving.midi).full,                                                   d.notesHeld,  d.notesChoice,  d.notesGesture,  d.notesProgress],
   ]) {
     if (!hand) continue;
     const at = hand.landmarks.map((p) => [p.x * W, p.y * H]);
@@ -404,14 +371,6 @@ function render(d) {
     } else {
       const handLabel = held ? `${says}  ·  hold` : choosing ? "choose…" : says;
       if (handLabel) label(handLabel, hand.x * W, labelY, colour, small ? 16 : 20);
-    }
-    if (okProgress > 0) {
-      ctx2d.globalAlpha = 0.9;
-      ctx2d.strokeStyle = COLOURS[role];
-      ctx2d.lineWidth = 4;
-      ctx2d.beginPath();
-      ctx2d.arc(hand.x * W, hand.y * H, 18, -Math.PI / 2, -Math.PI / 2 + okProgress * 2 * Math.PI);
-      ctx2d.stroke();
     }
     if (choosing && pendProgress > 0) {
       ctx2d.globalAlpha = 0.9;
@@ -522,7 +481,7 @@ function begin() {
   roles = new HandRoles();
   filters = Object.fromEntries(["notes", "effects"].map((r) => [r, { x: new OneEuro(), y: new OneEuro() }]));
   seen = { notes: -Infinity, effects: -Infinity };
-  voices = [];
+  voices = []; effectsStableAt = null;
   noteSwitches.reset();
   noteHand.reset();
   noteGesturePicker.reset();
