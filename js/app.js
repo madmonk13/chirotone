@@ -150,29 +150,32 @@ const FINGER_RAISED = {
   pinky:     [0, 0, 0, 0, 1],
 };
 
-/** Small hand diagram SVG: extended fingers are tall bars, curled ones are knuckle nubs. */
-function makeFingerSVG(id, colour, w = 28, h = 32) {
+/** Hand diagram SVG — scales to any w×h from a 36×46 base.
+ *  Extended fingers are tall bars; curled ones are short knuckle nubs at the palm edge. */
+function makeFingerSVG(id, colour, w = 36, h = 46) {
   const raised = FINGER_RAISED[id];
   if (!raised) return null;
-  const fW = 5, fGap = 2, fHi = Math.round(h * 0.44), fHo = 3;
-  const palmW = 4 * fW + 3 * fGap, palmH = Math.round(h * 0.31);
-  const thumbW = 5, thumbHi = Math.round(h * 0.34);
-  const ox = Math.round((w - (thumbW + 4 + palmW)) / 2);
-  const palmX = ox + thumbW + 4, palmY = h - palmH - 2;
+  const sc = Math.min(w / 36, h / 46);
+  const fW = 5*sc, fGap = 2*sc, fHi = 28*sc, fHo = 3*sc;
+  const palmW = 4*fW + 3*fGap, palmH = 10*sc;
+  const thumbW = 6*sc, thumbGap = 3*sc, thumbHi = 17*sc;
+  const ox = (w - thumbW - thumbGap - palmW) / 2;
+  const palmX = ox + thumbW + thumbGap, palmY = h - palmH - 2*sc;
+  const r1 = (v) => v.toFixed(1);
   const rr = (x, y, rw, rh, r) =>
-    `<rect x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${Math.round(r)}"/>`;
-  let s = rr(palmX, palmY, palmW, palmH, palmH / 3);
+    `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(rw)}" height="${r1(rh)}" rx="${r1(r)}"/>`;
+  let s = rr(palmX, palmY, palmW, palmH, 3*sc);
   const tH = raised[0] ? thumbHi : fHo;
-  s += rr(ox, Math.round(palmY + palmH * 0.5 - tH), thumbW, tH, thumbW / 2);
+  s += rr(ox, palmY + palmH * 0.5 - tH, thumbW, tH, 3*sc);
   for (let f = 0; f < 4; f++) {
     const fH = raised[f + 1] ? fHi : fHo;
-    s += rr(palmX + f * (fW + fGap), palmY - fH, fW, fH, fW / 2);
+    s += rr(palmX + f * (fW + fGap), palmY - fH, fW, fH, 2.5*sc);
   }
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
   svg.setAttribute("width", w); svg.setAttribute("height", h);
   svg.setAttribute("fill", "none"); svg.setAttribute("stroke", colour);
-  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-width", r1(2*sc));
   svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
   svg.innerHTML = s;
@@ -203,7 +206,7 @@ for (const f of CONTROLS) {
   if (menu.selectedIndex < 0) menu.value = "";
   menu.onchange = effectsChanged;
   menu.setAttribute("aria-label", CONTROL_NAMES[f]);
-  label.append(makeFingerSVG(f, FINGER_COLOURS.effects[f], 30, 34) ?? CONTROL_NAMES[f], menu);
+  label.append(makeFingerSVG(f, FINGER_COLOURS.effects[f], 44, 56) ?? CONTROL_NAMES[f], menu);
   $("clearEffects").before(label);
 }
 $("clearEffects").onclick = () => effectHand.clear();
